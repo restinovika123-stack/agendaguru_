@@ -1703,6 +1703,7 @@ window.AGENDA_GURU_LOADED = true;
         document.getElementById('student-form-ibu').value = '';
         document.getElementById('student-form-wali').value = '';
         document.getElementById('student-form-phone').value = '';
+        document.getElementById('student-form-masuk').value = '';
 
         const modalEl = document.getElementById('modalStudent');
         let modalInstance = bootstrap.Modal.getInstance(modalEl);
@@ -1734,6 +1735,7 @@ window.AGENDA_GURU_LOADED = true;
         document.getElementById('student-form-ibu').value = student.NamaIbu || '';
         document.getElementById('student-form-wali').value = student.NamaWali || '';
         document.getElementById('student-form-phone').value = student.ParentPhone || '';
+        document.getElementById('student-form-masuk').value = siswaStatus(student.StudentID).masuk || '';
 
         const modalEl = document.getElementById('modalStudent');
         let modalInstance = bootstrap.Modal.getInstance(modalEl);
@@ -1741,7 +1743,7 @@ window.AGENDA_GURU_LOADED = true;
         modalInstance.show();
     }
 
-    function handleSaveStudent(e) {
+    async function handleSaveStudent(e) {
         e.preventDefault();
         const studentId = document.getElementById('student-form-id').value;
         const cid = document.getElementById('student-form-class').value;
@@ -1765,8 +1767,39 @@ window.AGENDA_GURU_LOADED = true;
             phone = '0' + phone;
         }
 
+        const masuk = document.getElementById('student-form-masuk')?.value || '';
+        let idBaru = studentId;
         if (studentId) {
             const idx = db.students.findIndex(s => s.StudentID === studentId);
+            // Kelas diganti: tanyakan apakah ini pindah kelas (riwayat di kelas lama tetap) atau koreksi salah input
+            if (idx > -1 && String(db.students[idx].ClassID) !== String(cid)) {
+                const modalInst = bootstrap.Modal.getInstance(document.getElementById('modalStudent'));
+                if (modalInst) modalInst.hide();   // tutup dulu agar kotak tanggal di dialog bisa diisi
+                const r = await Swal.fire({
+                    icon: 'question', title: 'Kelas siswa diganti',
+                    html: `<p class="mb-2">Apakah <b>${escapeHtml(name)}</b> benar-benar <b>pindah kelas</b> di tengah tahun, atau tadi <b>salah memasukkan kelas</b>?</p>
+                        <label class="d-block text-start small fw-bold">Tanggal pindah (jika pindah kelas)<input type="date" id="pindah-tgl" class="form-control mt-1" value="${agTglHariIni()}"></label>`,
+                    showDenyButton: true, showCancelButton: true,
+                    confirmButtonText: 'Pindah kelas', denyButtonText: 'Salah kelas, koreksi saja', cancelButtonText: 'Batal',
+                    preConfirm: () => document.getElementById('pindah-tgl').value || agTglHariIni()
+                });
+                if (r.isDismissed) { if (modalInst) modalInst.show(); return; }
+                if (r.isConfirmed) {
+                    const tgl = r.value, lama = db.students[idx];
+                    idBaru = 'S' + Date.now() + Math.floor(Math.random() * 1000);
+                    db.students.push(Object.assign({}, lama, {
+                        StudentID: idBaru, ClassID: cid, StudentName: name, NIS: nis, NISN: nisn, JenisKelamin: jk, Agama: agama, TempatLahir: tempatLahir,
+                        TanggalLahir: tglLahir, Alamat: alamat, NamaAyah: ayah, NamaIbu: ibu, NamaWali: wali, ParentPhone: phone
+                    }));
+                    siswaSimpanStatus(studentId, Object.assign({}, siswaStatus(studentId), { keluar: tgl, alasan: 'Pindah kelas', tujuan: jadwalKelasNama(cid) }));
+                    siswaSimpanStatus(idBaru, { masuk: tgl, asal: jadwalKelasNama(lama.ClassID) });
+                    siswaBersihkanHadir(studentId);
+                    kelasDetailId = idBaru;
+                    selesaiSimpanSiswa();
+                    Swal.fire({ icon: 'success', title: 'Siswa dipindahkan', html: `Nilai & absensi sampai ${escapeHtml(formatTanggalIndo(tgl))} tetap tercatat di ${escapeHtml(jadwalKelasNama(lama.ClassID))} (bagian "Siswa keluar/pindah").`, confirmButtonText: 'OK' });
+                    return;
+                }
+            }
             if (idx > -1) {
                 db.students[idx].ClassID = cid;
                 db.students[idx].StudentName = name;
@@ -1784,6 +1817,7 @@ window.AGENDA_GURU_LOADED = true;
             }
         } else {
             const newId = "S" + Date.now() + Math.floor(Math.random() * 1000);
+            idBaru = newId;
             db.students.push({
                 StudentID: newId,
                 ClassID: cid,
@@ -1801,7 +1835,11 @@ window.AGENDA_GURU_LOADED = true;
                 ParentPhone: phone
             });
         }
-
+        siswaSimpanStatus(idBaru, Object.assign({}, siswaStatus(idBaru), { masuk }));
+        if (masuk) siswaBersihkanHadir(idBaru);
+        selesaiSimpanSiswa(studentId ? 'Data siswa berhasil diperbarui.' : 'Siswa baru berhasil ditambahkan.');
+    }
+    function selesaiSimpanSiswa(pesan) {
         syncDB();
         renderStudentsTable();
 
@@ -1819,13 +1857,7 @@ window.AGENDA_GURU_LOADED = true;
             if (modalInstance) modalInstance.hide();
         }
 
-        Swal.fire({
-            icon: 'success',
-            title: 'Berhasil!',
-            text: studentId ? 'Data siswa berhasil diperbarui.' : 'Siswa baru berhasil ditambahkan.',
-            timer: 1500,
-            showConfirmButton: false
-        });
+        if (pesan) Swal.fire({ icon: 'success', title: 'Berhasil!', text: pesan, timer: 1500, showConfirmButton: false });
     }
 
     function viewStudentDetail(studentId) {
@@ -2101,7 +2133,7 @@ window.AGENDA_GURU_LOADED = true;
     // Pilihan kelas tetap tersimpan di <select id="select-kelas-manajemen"> (tersembunyi) agar
     // fungsi lain (tambah siswa, impor Excel, hapus kelas) tetap bekerja seperti sebelumnya.
     // =====================================================================
-    let kelasDetailId = null, kelasModePilih = false;
+    let kelasDetailId = null, kelasModePilih = false, kelasKeluarBuka = false;
     function kelasPilih(cid) {
         const sel = document.getElementById('select-kelas-manajemen'); if (!sel) return;
         sel.value = cid; kelasDetailId = null; kelasModePilih = false;
@@ -2129,7 +2161,7 @@ window.AGENDA_GURU_LOADED = true;
             let ingat = ''; try { ingat = localStorage.getItem(KELAS_INGAT_KEY) || ''; } catch (e) { }
             cid = db.classes.some(c => String(c.ClassID) === ingat) ? ingat : String(db.classes[0].ClassID); sel.value = cid;
         }
-        const jml = c => db.students.filter(s => String(s.ClassID) === String(c.ClassID)).length;
+        const jml = c => db.students.filter(s => String(s.ClassID) === String(c.ClassID) && !siswaSudahKeluar(s)).length;
         let html = `<div class="ag-classgrid">${db.classes.map(c => {
             const on = String(c.ClassID) === String(cid);
             return `<button type="button" class="ag-pcard ag-classcard${on ? ' on' : ''}" aria-pressed="${on}" onclick="kelasPilih('${escapeHtml(c.ClassID)}')"><b>${escapeHtml(c.ClassName)}</b><small>${jml(c)} siswa</small></button>`;
@@ -2137,8 +2169,10 @@ window.AGENDA_GURU_LOADED = true;
         if (!cid) { box.innerHTML = html + '<div class="card-custom"><div class="card-body"><div class="ag-empty"><i class="bi bi-people"></i><p>Belum ada kelas. Buat kelas pertama Anda.</p></div></div></div>'; return; }
         const q = (document.getElementById('search-student-manajemen')?.value || '').toLowerCase().trim();
         const semua = db.students.filter(s => String(s.ClassID) === String(cid));
-        const stds = semua.filter(s => !q || [s.StudentName, s.NIS, s.NISN, s.ParentPhone].some(v => v && String(v).toLowerCase().includes(q)));
-        const L = semua.filter(s => s.JenisKelamin !== 'P').length;
+        const aktif = semua.filter(s => !siswaSudahKeluar(s)), keluar = semua.filter(s => siswaSudahKeluar(s));
+        const cocok = s => !q || [s.StudentName, s.NIS, s.NISN, s.ParentPhone].some(v => v && String(v).toLowerCase().includes(q));
+        const stds = aktif.filter(cocok), stdsKeluar = keluar.filter(cocok);
+        const L = aktif.filter(s => s.JenisKelamin !== 'P').length;
         if (kelasDetailId && !semua.some(s => s.StudentID === kelasDetailId)) kelasDetailId = null;
         html += `<div class="ag-split"><div class="card-custom ag-split-main"><div class="card-body ag-panel">
             <div class="ag-toolbar">
@@ -2148,7 +2182,7 @@ window.AGENDA_GURU_LOADED = true;
                 <button type="button" class="ag-btn" onclick="showUploadExcelModal()"><i class="bi bi-upload"></i> Impor dari Excel</button>
                 <button type="button" class="ag-btn ag-btn-wa" onclick="kelasModePilih = !kelasModePilih; renderStudentsTable()" aria-pressed="${kelasModePilih}"><i class="bi bi-whatsapp"></i> ${kelasModePilih ? 'Batal pilih' : 'Kirim WA ke orang tua'}</button>
             </div>
-            <div class="ag-steprow"><span class="ag-hint">${semua.length} siswa · ${L} laki-laki · ${semua.length - L} perempuan</span>
+            <div class="ag-steprow"><span class="ag-hint">${aktif.length} siswa · ${L} laki-laki · ${aktif.length - L} perempuan${keluar.length ? ` · ${keluar.length} keluar/pindah` : ''}</span>
                 <button type="button" class="ag-linkbtn ag-danger" onclick="deleteClass()">Hapus kelas ini</button></div>`;
         if (kelasModePilih) {
             html += `<div class="ag-banner ag-banner-ok"><i class="bi bi-whatsapp"></i><span>Centang siswa yang orang tuanya akan dikirimi pesan (hanya yang punya no. HP).</span>
@@ -2157,23 +2191,32 @@ window.AGENDA_GURU_LOADED = true;
         }
         html += '<div class="ag-list" role="list">';
         if (!stds.length) html += `<p class="ag-empty mb-0">${q ? 'Tidak ada siswa yang cocok dengan pencarian.' : 'Belum ada siswa di kelas ini. Ketuk "Tambah siswa" atau "Impor dari Excel".'}</p>`;
-        stds.forEach(s => {
+        const barisSiswa = (s, bolehPilih) => {
             const on = s.StudentID === kelasDetailId, ortu = s.NamaAyah || s.NamaIbu || s.NamaWali || '-', sid = escapeHtml(s.StudentID);
             const ini = String(s.StudentName || '?').split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
-            html += `<div class="ag-studentrow${on ? ' on' : ''}" role="listitem">
-                ${kelasModePilih ? `<input type="checkbox" class="chk-std form-check-input" value="${sid}" aria-label="Pilih ${escapeHtml(s.StudentName)}" ${s.ParentPhone ? '' : 'disabled'}>` : ''}
+            return `<div class="ag-studentrow${on ? ' on' : ''}" role="listitem">
+                ${kelasModePilih && bolehPilih ? `<input type="checkbox" class="chk-std form-check-input" value="${sid}" aria-label="Pilih ${escapeHtml(s.StudentName)}" ${s.ParentPhone ? '' : 'disabled'}>` : ''}
                 <button type="button" class="ag-studentbtn" onclick="kelasBukaDetail('${sid}')" aria-expanded="${on}">
                     <span class="ag-avatar ${s.JenisKelamin === 'P' ? 'p' : 'l'}">${escapeHtml(ini)}</span>
-                    <span class="ag-studentmain"><b>${escapeHtml(s.StudentName)}</b><small>NIS ${escapeHtml(s.NIS || '-')} · ${s.JenisKelamin === 'P' ? 'Perempuan' : 'Laki-laki'}</small></span>
+                    <span class="ag-studentmain"><b>${escapeHtml(s.StudentName)}${siswaLabelHtml(s)}</b><small>NIS ${escapeHtml(s.NIS || '-')} · ${s.JenisKelamin === 'P' ? 'Perempuan' : 'Laki-laki'}</small></span>
                     <span class="ag-studentortu">${escapeHtml(ortu)}${s.ParentPhone ? `<small><i class="bi bi-whatsapp"></i> ${escapeHtml(s.ParentPhone)}</small>` : '<small class="text-muted">Belum ada no. HP</small>'}</span>
                     <i class="bi bi-chevron-right ag-chev" aria-hidden="true"></i></button></div>`;
-        });
-        html += '</div></div></div>';
+        };
+        stds.forEach(s => { html += barisSiswa(s, true); });
+        html += '</div>';
+        if (stdsKeluar.length) {
+            const bukaKeluar = kelasKeluarBuka || stdsKeluar.some(s => s.StudentID === kelasDetailId);
+            html += `<details class="ag-keluarbox"${bukaKeluar ? ' open' : ''} ontoggle="kelasKeluarBuka=this.open">
+                <summary><i class="bi bi-box-arrow-right"></i> Siswa keluar / pindah (${stdsKeluar.length})</summary>
+                <p class="ag-hint mb-2">Tidak muncul lagi di absensi dan input nilai setelah tanggal keluar. Nilai & absensi sebelumnya tetap ada di rekap, ekspor, dan rapor.</p>
+                <div class="ag-list" role="list">${stdsKeluar.map(s => barisSiswa(s, false)).join('')}</div></details>`;
+        }
+        html += '</div></div>';
         // Panel detail
         const d = semua.find(s => s.StudentID === kelasDetailId);
         html += `<div class="ag-detailpanel${d ? ' open' : ''}" id="kelas-detail">`;
         if (d) {
-            const r = kelasRingkasSiswa(d), sid = escapeHtml(d.StudentID);
+            const r = kelasRingkasSiswa(d), sid = escapeHtml(d.StudentID), st = siswaStatus(d.StudentID);
             const ttl = (d.TempatLahir ? d.TempatLahir + ', ' : '') + (d.TanggalLahir ? formatTanggalIndo(d.TanggalLahir) : '-');
             html += `<div class="card-custom"><div class="card-body ag-panel">
                 <div class="ag-detailhead"><span class="ag-avatar lg ${d.JenisKelamin === 'P' ? 'p' : 'l'}">${escapeHtml(String(d.StudentName || '?').split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase())}</span>
@@ -2188,11 +2231,15 @@ window.AGENDA_GURU_LOADED = true;
                     <dt>Ayah / Ibu</dt><dd>${escapeHtml(d.NamaAyah || '-')} / ${escapeHtml(d.NamaIbu || '-')}</dd>
                     ${d.NamaWali ? `<dt>Wali</dt><dd>${escapeHtml(d.NamaWali)}</dd>` : ''}
                     <dt>No. HP ortu</dt><dd>${escapeHtml(d.ParentPhone || '-')}</dd>
+                    ${st.masuk ? `<dt>Masuk kelas</dt><dd>${escapeHtml(formatTanggalIndo(st.masuk))}${st.asal ? ' · dari ' + escapeHtml(st.asal) : ''}</dd>` : ''}
+                    ${st.keluar ? `<dt>${st.alasan === 'Pindah kelas' ? 'Pindah kelas' : 'Keluar'}</dt><dd>Mulai ${escapeHtml(formatTanggalIndo(st.keluar))}${st.alasan && st.alasan !== 'Pindah kelas' ? ' · ' + escapeHtml(st.alasan) : ''}${st.tujuan ? ' · ke ' + escapeHtml(st.tujuan) : ''}</dd>` : ''}
                 </dl>
                 <div class="ag-btngrid">
                     <button type="button" class="ag-btn ag-btn-primary" onclick="editStudent('${sid}')"><i class="bi bi-pencil-square"></i> Ubah data</button>
                     <button type="button" class="ag-btn" onclick="openRaporForStudent('${sid}')"><i class="bi bi-printer"></i> Buka rapor</button>
                     <button type="button" class="ag-btn ag-btn-wa" onclick="kelasWA('${sid}')"><i class="bi bi-whatsapp"></i> WhatsApp ortu</button>
+                    ${st.keluar ? `<button type="button" class="ag-btn" onclick="siswaAktifkanLagi('${sid}')"><i class="bi bi-arrow-counterclockwise"></i> Aktifkan lagi</button>`
+                        : `<button type="button" class="ag-btn" onclick="siswaTandaiKeluar('${sid}')"><i class="bi bi-box-arrow-right"></i> Keluar / pindah</button>`}
                     <button type="button" class="ag-btn ag-btn-danger-outline" onclick="deleteStudent('${sid}')"><i class="bi bi-trash"></i> Hapus siswa</button>
                 </div>
                 <div class="ag-sum3 ag-sum3-mini">
@@ -2216,11 +2263,57 @@ window.AGENDA_GURU_LOADED = true;
         const a = document.createElement('a'); a.target = '_blank'; a.rel = 'noopener'; a.href = 'https://api.whatsapp.com/send?phone=' + phone;
         document.body.appendChild(a); a.click(); a.remove();
     }
+    async function siswaTandaiKeluar(sid) {
+        const s = db.students.find(x => x.StudentID === sid); if (!s) return;
+        const r = await Swal.fire({
+            title: 'Tandai siswa keluar',
+            html: `<p class="mb-3"><b>${escapeHtml(s.StudentName)}</b> tidak akan muncul lagi di absensi dan input nilai mulai tanggal di bawah.
+                    Nilai & absensi sebelumnya <b>tetap tersimpan</b> dan tampil di rekap, ekspor, dan rapor.</p>
+                <div class="text-start d-grid gap-2">
+                    <label class="small fw-bold">Keluar mulai tanggal<input type="date" id="kel-tgl" class="form-control mt-1" value="${agTglHariIni()}"></label>
+                    <label class="small fw-bold">Alasan<select id="kel-alasan" class="form-select mt-1">
+                        <option>Pindah sekolah</option><option>Mutasi</option><option>Mengundurkan diri</option><option>Lainnya</option></select></label>
+                    <label class="small fw-bold">Sekolah tujuan / keterangan <span class="fw-normal text-muted">(opsional)</span><input type="text" id="kel-tujuan" class="form-control mt-1" placeholder="Contoh: SDN 2 Sukamaju"></label>
+                    <p class="small text-muted mb-0">Pindah ke kelas lain di sekolah ini? Tutup dialog ini, ketuk <b>Ubah data</b>, lalu ganti kelasnya.</p>
+                </div>`,
+            showCancelButton: true, confirmButtonText: 'Tandai keluar', cancelButtonText: 'Batal', focusConfirm: false,
+            preConfirm: () => {
+                const tgl = document.getElementById('kel-tgl').value;
+                if (!tgl) { Swal.showValidationMessage('Pilih tanggal keluar.'); return false; }
+                return { keluar: tgl, alasan: document.getElementById('kel-alasan').value, tujuan: document.getElementById('kel-tujuan').value.trim() };
+            }
+        });
+        if (!r.isConfirmed) return;
+        siswaSimpanStatus(sid, Object.assign({}, siswaStatus(sid), r.value));
+        const dibersihkan = siswaBersihkanHadir(sid);
+        syncDB(); renderStudentsTable();
+        Swal.fire({
+            icon: 'success', title: 'Ditandai keluar',
+            text: (r.value.keluar > agTglHariIni() ? 'Siswa masih tampil sampai tanggal keluar.' : 'Siswa dipindah ke bagian "Siswa keluar / pindah".') +
+                (dibersihkan ? ` ${dibersihkan} tanda Hadir otomatis sejak tanggal keluar dikosongkan.` : ''),
+            timer: 3200, showConfirmButton: false
+        });
+    }
+    function siswaAktifkanLagi(sid) {
+        const st = Object.assign({}, siswaStatus(sid));
+        delete st.keluar; delete st.alasan; delete st.tujuan;
+        siswaSimpanStatus(sid, st);
+        syncDB(); renderStudentsTable();
+        Swal.fire({ icon: 'success', title: 'Siswa aktif lagi', timer: 1400, showConfirmButton: false });
+    }
     function deleteStudent(studentId) {
         const s = db.students.find(x => x.StudentID === studentId);
-        Swal.fire({ title: 'Hapus siswa?', text: `${s ? s.StudentName : 'Siswa ini'} akan dihapus dari kelas.`, icon: 'warning', showCancelButton: true, confirmButtonColor: '#C44747', confirmButtonText: 'Ya, hapus', cancelButtonText: 'Batal' }).then(result => {
+        Swal.fire({
+            title: 'Hapus siswa?', icon: 'warning',
+            html: `<b>${escapeHtml(s ? s.StudentName : 'Siswa ini')}</b> akan dihapus. Nilai & absensinya <b>tidak akan tampil lagi</b> di rekap, ekspor, maupun rapor.<br><br>
+                Hapus hanya untuk <b>salah input</b>. Jika siswa keluar atau pindah sekolah, pilih <b>Tandai keluar</b> agar datanya tetap ada.`,
+            showCancelButton: true, showDenyButton: !siswaStatus(studentId).keluar,
+            confirmButtonColor: '#C44747', confirmButtonText: 'Tetap hapus', denyButtonText: 'Tandai keluar', denyButtonColor: '#172B4D', cancelButtonText: 'Batal'
+        }).then(result => {
+            if (result.isDenied) return siswaTandaiKeluar(studentId);
             if (!result.isConfirmed) return;
             db.students = db.students.filter(x => x.StudentID !== studentId);
+            siswaSimpanStatus(studentId, {});
             if (kelasDetailId === studentId) kelasDetailId = null;
             syncDB(); renderStudentsTable();
             Swal.fire({ icon: 'success', title: 'Terhapus', timer: 1200, showConfirmButton: false });
@@ -2258,6 +2351,71 @@ window.AGENDA_GURU_LOADED = true;
     let absenCari = '';
 
     function absenSiswa(cid) { return db.students.filter(s => String(s.ClassID) === String(cid)); }
+
+    // =====================================================================
+    // STATUS SISWA — masuk / keluar / pindah kelas di tengah tahun pelajaran.
+    // Disimpan di db.config.statusSiswa { StudentID: { masuk, keluar, alasan, tujuan, asal } }
+    // (Code.gs & sheet Students tidak berubah). Siswa aktif pada tanggal t bila
+    // (tanpa masuk atau t >= masuk) dan (tanpa keluar atau t < keluar).
+    // Siswa keluar TIDAK dihapus: nilai/absensi sebelum tanggal keluar tetap tampil di rekap & rapor.
+    // =====================================================================
+    function siswaStatusSemua() {
+        if (!db.config) db.config = {};
+        let m = db.config.statusSiswa;
+        if (typeof m === 'string') { try { m = JSON.parse(m); } catch (e) { m = {}; } }
+        if (!m || typeof m !== 'object' || Array.isArray(m)) m = {};
+        db.config.statusSiswa = m;
+        return m;
+    }
+    function siswaStatus(sid) { return siswaStatusSemua()[String(sid)] || {}; }
+    function siswaSimpanStatus(sid, data) {
+        const m = siswaStatusSemua(), bersih = {};
+        Object.keys(data || {}).forEach(k => { if (data[k]) bersih[k] = String(data[k]).trim(); });
+        if (Object.keys(bersih).length) m[String(sid)] = bersih; else delete m[String(sid)];
+    }
+    function siswaAktifRentang(s, dari, sampai) {
+        const st = siswaStatus(s.StudentID);
+        return (!st.masuk || !sampai || st.masuk <= sampai) && (!st.keluar || !dari || st.keluar > dari);
+    }
+    function siswaAktifTgl(s, tgl) { return siswaAktifRentang(s, tgl, tgl); }
+    // Hapus tanda "H" otomatis pada tanggal di luar masa aktif siswa (sebelum masuk / sejak keluar).
+    // S/I/A yang sengaja diisi guru dibiarkan. Mengembalikan jumlah yang dihapus.
+    function siswaBersihkanHadir(sid) {
+        const s = db.students.find(x => String(x.StudentID) === String(sid)); if (!s) return 0;
+        let n = 0;
+        db.attendance.filter(a => String(a.ClassID) === String(s.ClassID)).forEach(rec => {
+            const { dates, att } = absenBaca(rec), row = att[s.StudentID]; if (!Array.isArray(row)) return;
+            let ubah = false;
+            dates.forEach((tgl, i) => { if (tgl && row[i] === 'H' && !siswaAktifTgl(s, tgl)) { row[i] = '-'; n++; ubah = true; } });
+            if (ubah) absenTulis(rec, dates, att);
+        });
+        return n;
+    }
+    function absenSiswaTgl(cid, tgl) { return absenSiswa(cid).filter(s => siswaAktifTgl(s, tgl)); }
+    function siswaSudahKeluar(s) { const k = siswaStatus(s.StudentID).keluar; return !!k && k <= agTglHariIni(); }
+    function rentangSemester(sem, tapel) {
+        const y = parseInt(String(tapel || getActiveTapel()).slice(0, 4), 10);
+        if (isNaN(y)) return { dari: '', sampai: '' };
+        return sem === 'genap' ? { dari: (y + 1) + '-01-01', sampai: (y + 1) + '-06-30' } : { dari: y + '-07-01', sampai: y + '-12-31' };
+    }
+    function rentangBulan(m, tapel) {
+        const y = parseInt(String(tapel || getActiveTapel()).slice(0, 4), 10) + (Number(m) <= 6 ? 1 : 0);
+        if (isNaN(y)) return { dari: '', sampai: '' };
+        return { dari: `${y}-${m}-01`, sampai: `${y}-${m}-31` };
+    }
+    // Siswa sekelas yang aktif (setidaknya sebagian) pada semester itu; tanpa sem = semester hari ini.
+    function siswaKelas(cid, sem, tapel) {
+        const r = rentangSemester(sem || semesterDariTanggal(agTglHariIni()), tapel);
+        return absenSiswa(cid).filter(s => siswaAktifRentang(s, r.dari, r.sampai));
+    }
+    // Label kecil di samping nama: "Keluar 12 Okt" / "Masuk 3 Nov" bila terjadi dalam rentang yang dilihat.
+    function siswaLabel(s, dari, sampai) {
+        const st = siswaStatus(s.StudentID);
+        if (st.keluar && (!sampai || st.keluar <= sampai)) return (st.alasan === 'Pindah kelas' ? 'Pindah ' : 'Keluar ') + agTglPendek(st.keluar);
+        if (st.masuk && (!dari || st.masuk >= dari)) return 'Masuk ' + agTglPendek(st.masuk);
+        return '';
+    }
+    function siswaLabelHtml(s, dari, sampai) { const t = siswaLabel(s, dari, sampai); return t ? ` <span class="ag-badge ag-badge-xs b-kosong">${escapeHtml(t)}</span>` : ''; }
     function absenCariRec(cid, month) {
         return db.attendance.find(a => String(a.ClassID) === String(cid) && String(a.MonthYear) === String(month) && matchTapel(a, getActiveTapel()));
     }
@@ -2289,7 +2447,7 @@ window.AGENDA_GURU_LOADED = true;
         const n = dates.length;
         idx = dates.findIndex(d => !d || d > tgl); if (idx < 0) idx = n;
         dates.splice(idx, 0, tgl);
-        const kelas = new Set(absenSiswa(cid).map(s => String(s.StudentID)));
+        const kelas = new Set(absenSiswaTgl(cid, tgl).map(s => String(s.StudentID)));
         new Set([...Object.keys(att), ...kelas]).forEach(sid => {
             const row = Array.isArray(att[sid]) ? att[sid].slice(0, n) : [];
             while (row.length < n) row.push('-');
@@ -2327,7 +2485,7 @@ window.AGENDA_GURU_LOADED = true;
         const tgl = absenTanggal, month = tgl.slice(5, 7);
         const rec = absenCariRec(cid, month), { dates, att } = absenBaca(rec);
         const idx = dates.indexOf(tgl), ada = idx >= 0;
-        const stds = absenSiswa(cid);
+        const stds = absenSiswaTgl(cid, tgl);
         const status = sid => ada ? ((att[sid] || [])[idx] || '-') : 'H';
         const hitung = { H: 0, S: 0, I: 0, A: 0 };
         stds.forEach(s => { const v = status(s.StudentID); if (hitung[v] !== undefined) hitung[v]++; });
@@ -2404,7 +2562,7 @@ window.AGENDA_GURU_LOADED = true;
         const cid = document.getElementById('absen-kelas').value; if (!cid) return;
         const rec0 = absenCariRec(cid, absenTanggal.slice(5, 7)), b0 = absenBaca(rec0), i0 = b0.dates.indexOf(absenTanggal);
         if (i0 >= 0) {
-            const adaLain = absenSiswa(cid).some(s => ((b0.att[s.StudentID] || [])[i0] || '-') !== 'H');
+            const adaLain = absenSiswaTgl(cid, absenTanggal).some(s => ((b0.att[s.StudentID] || [])[i0] || '-') !== 'H');
             if (adaLain) {
                 const r = await Swal.fire({ icon: 'question', title: 'Tandai semua Hadir?', text: 'Status Sakit, Izin, dan Alpha pada tanggal ini akan diganti menjadi Hadir.', showCancelButton: true, confirmButtonText: 'Ya, semua Hadir', cancelButtonText: 'Batal' });
                 if (!r.isConfirmed) return;
@@ -2412,7 +2570,7 @@ window.AGENDA_GURU_LOADED = true;
         }
         const { rec, idx } = absenPastikanKolom(cid, absenTanggal);
         const { dates, att } = absenBaca(rec);
-        absenSiswa(cid).forEach(s => { const row = Array.isArray(att[s.StudentID]) ? att[s.StudentID] : []; while (row.length < dates.length) row.push('-'); row[idx] = 'H'; att[s.StudentID] = row; });
+        absenSiswaTgl(cid, absenTanggal).forEach(s => { const row = Array.isArray(att[s.StudentID]) ? att[s.StudentID] : []; while (row.length < dates.length) row.push('-'); row[idx] = 'H'; att[s.StudentID] = row; });
         absenTulis(rec, dates, att); syncDB(); loadAbsensiData();
         warnTapelMismatch('absen', absenTanggal);
     }
@@ -2434,7 +2592,7 @@ window.AGENDA_GURU_LOADED = true;
 
     function renderAbsenRekap(cid) {
         const month = document.getElementById('absen-bulan').value;
-        const rec = absenCariRec(cid, month), { dates, att } = absenBaca(rec), stds = absenSiswa(cid);
+        const rb = rentangBulan(month), rec = absenCariRec(cid, month), { dates, att } = absenBaca(rec), stds = absenSiswa(cid).filter(s => siswaAktifRentang(s, rb.dari, rb.sampai));
         const box = document.getElementById('absen-konten');
         if (!dates.length) {
             box.innerHTML = `<div class="ag-empty"><i class="bi bi-calendar-x"></i><p>Belum ada absensi di bulan ${AG_NAMA_BULAN[Number(month) - 1]}.</p>
@@ -2453,7 +2611,7 @@ window.AGENDA_GURU_LOADED = true;
         html += '<th scope="col" class="ag-stick-r">H · S · I · A</th></tr></thead><tbody>';
         stds.forEach(s => {
             const row = att[s.StudentID] || [], sid = escapeHtml(s.StudentID), t = { H: 0, S: 0, I: 0, A: 0 };
-            html += `<tr><th scope="row" class="ag-stick-l"><span class="ag-namecell">${escapeHtml(s.StudentName)}<button type="button" class="ag-wa-mini" onclick="sendWAAbsen('${sid}')" title="Kirim rekap bulan ini ke WA orang tua" aria-label="Kirim rekap ke WA orang tua ${escapeHtml(s.StudentName)}"><i class="bi bi-whatsapp"></i></button></span></th>`;
+            html += `<tr><th scope="row" class="ag-stick-l"><span class="ag-namecell"><span>${escapeHtml(s.StudentName)}${siswaLabelHtml(s, rb.dari, rb.sampai)}</span><button type="button" class="ag-wa-mini" onclick="sendWAAbsen('${sid}')" title="Kirim rekap bulan ini ke WA orang tua" aria-label="Kirim rekap ke WA orang tua ${escapeHtml(s.StudentName)}"><i class="bi bi-whatsapp"></i></button></span></th>`;
             dates.forEach((d, i) => {
                 const v = row[i] || '-'; if (t[v] !== undefined) t[v]++;
                 html += `<td><button type="button" class="ag-cell st-${v === '-' ? 'kosong' : v}" onclick="absenSiklus('${sid}', ${i})" aria-label="${escapeHtml(s.StudentName)}, ${escapeHtml(d ? formatTanggalIndo(d) : 'kolom ' + (i + 1))}: ${v}">${v}</button></td>`;
@@ -2505,7 +2663,7 @@ window.AGENDA_GURU_LOADED = true;
         saveAbsensi(true); const className = db.classes.find(c => c.ClassID === cid)?.ClassName || cid;
         Swal.fire({ icon: 'info', title: 'Mengekspor', text: `Menyiapkan Excel...`, timer: 1500 });
         await ensureXLSX();
-        const wb = XLSX.utils.book_new(), stds = db.students.filter(s => String(s.ClassID) === String(cid));
+        const wb = XLSX.utils.book_new(), stds = siswaKelas(cid, semester);
         const targetMonths = semester === 'ganjil' ? ['07', '08', '09', '10', '11', '12'] : ['01', '02', '03', '04', '05', '06'];
         const monthNames = { '01': 'Jan', '02': 'Feb', '03': 'Mar', '04': 'Apr', '05': 'Mei', '06': 'Jun', '07': 'Jul', '08': 'Agu', '09': 'Sep', '10': 'Okt', '11': 'Nov', '12': 'Des' };
         let rekapSemester = {}; stds.forEach(s => rekapSemester[s.StudentID] = { Name: s.StudentName, H: 0, S: 0, I: 0, A: 0 });
@@ -2603,11 +2761,12 @@ window.AGENDA_GURU_LOADED = true;
     }
     // Semua penilaian harian satu semester, urut bulan lalu tanggal (kolom tanpa tanggal di akhir bulannya).
     function nilaiDaftar(ctx) {
-        const stds = absenSiswa(ctx.cid), out = [];
+        const stdsSem = siswaKelas(ctx.cid, ctx.sem, ctx.tapel), out = [];
         AG_BULAN_SEM[ctx.sem].forEach(m => {
             const rec = nilaiRecHarian(ctx, m); if (!rec) return;
             const d = nilaiBaca(rec), cols = [];
             d.dates.forEach((tgl, i) => {
+                const stds = tgl ? stdsSem.filter(s => siswaAktifTgl(s, tgl)) : stdsSem;
                 const terisi = stds.filter(s => agIsiNilai((d.grades[s.StudentID] || [])[i])).length;
                 // kolom kosong sisa tampilan lama (tanpa tanggal, materi, dan nilai) tidak ditampilkan
                 if (!tgl && !String(d.caku[i] || '').trim() && !Object.values(d.grades).some(r => Array.isArray(r) && agIsiNilai(r[i]))) return;
@@ -2687,10 +2846,12 @@ window.AGENDA_GURU_LOADED = true;
     }
 
     function renderNilaiHarian(ctx) {
-        const box = document.getElementById('container-table-nilai'), daftar = nilaiDaftar(ctx), stds = absenSiswa(ctx.cid), kkm = nilaiKKM();
+        const box = document.getElementById('container-table-nilai'), daftar = nilaiDaftar(ctx), kkm = nilaiKKM();
         let pos = nilaiCari(daftar);
         if (pos < 0 && daftar.length) { pos = daftar.length - 1; nilaiPilih = { m: daftar[pos].m, i: daftar[pos].i }; }
         const cur = pos >= 0 ? daftar[pos] : null;
+        // hanya siswa yang sudah masuk & belum keluar pada tanggal penilaian
+        const stds = cur && cur.tgl ? absenSiswaTgl(ctx.cid, cur.tgl) : siswaKelas(ctx.cid, ctx.sem, ctx.tapel);
         let html = `<div class="ag-nav">
             <button type="button" class="ag-iconbtn" onclick="nilaiGeser(-1)" aria-label="Penilaian sebelumnya"${pos > 0 ? '' : ' disabled'}><i class="bi bi-chevron-left"></i></button>
             <div class="ag-nav-mid">
@@ -2744,7 +2905,7 @@ window.AGENDA_GURU_LOADED = true;
     }
 
     function renderNilaiSumatif(ctx) {
-        const box = document.getElementById('container-table-nilai'), stds = absenSiswa(ctx.cid), kkm = nilaiKKM();
+        const box = document.getElementById('container-table-nilai'), stds = siswaKelas(ctx.cid, ctx.sem, ctx.tapel), kkm = nilaiKKM();
         const d = nilaiBaca(nilaiRecSumatif(ctx, false));
         const label = ctx.jenis === 'SumatifLM' ? 'Penilaian Tengah Semester' : 'Penilaian Akhir Semester';
         box.innerHTML = `<div class="ag-nav"><div class="ag-nav-mid ag-nav-left">
@@ -2756,7 +2917,7 @@ window.AGENDA_GURU_LOADED = true;
     }
 
     function renderNilaiRekap(ctx) {
-        const box = document.getElementById('container-table-nilai'), daftar = nilaiDaftar(ctx), stds = absenSiswa(ctx.cid), kkm = nilaiKKM();
+        const box = document.getElementById('container-table-nilai'), daftar = nilaiDaftar(ctx), stds = siswaKelas(ctx.cid, ctx.sem, ctx.tapel), kkm = nilaiKKM(), rs = rentangSemester(ctx.sem, ctx.tapel);
         if (!daftar.length) {
             box.innerHTML = `<div class="ag-empty"><i class="bi bi-journal-x"></i><p>Belum ada penilaian harian di semester ini.</p>
                 <button type="button" class="ag-btn ag-btn-primary" onclick="nilaiSetMode('input')">Buka Input per Penilaian</button></div>`;
@@ -2773,10 +2934,11 @@ window.AGENDA_GURU_LOADED = true;
         html += '<th scope="col" class="ag-stick-r">Rata-rata</th></tr></thead><tbody>';
         stds.forEach(s => {
             const nums = [];
-            html += `<tr><th scope="row" class="ag-stick-l">${escapeHtml(s.StudentName)}</th>`;
+            html += `<tr><th scope="row" class="ag-stick-l">${escapeHtml(s.StudentName)}${siswaLabelHtml(s, rs.dari, rs.sampai)}</th>`;
             daftar.forEach(a => {
                 const v = (recs[a.m].grades[s.StudentID] || [])[a.i], isi = agIsiNilai(v), n = parseFloat(v);
                 if (isi && !isNaN(n)) nums.push(n);
+                if (!isi && a.tgl && !siswaAktifTgl(s, a.tgl)) { html += '<td><span class="ag-gridoff" title="Belum masuk / sudah keluar pada tanggal ini">·</span></td>'; return; }
                 html += `<td><span class="ag-cellval ${!isi ? 'st-kosong' : (n < kkm ? 'b-rendah' : '')}">${isi ? escapeHtml(v) : '-'}</span></td>`;
             });
             const avg = nums.length ? nums.reduce((x, y) => x + y, 0) / nums.length : null;
@@ -2803,7 +2965,7 @@ window.AGENDA_GURU_LOADED = true;
     }
 
     function renderNilaiBanyak(ctx) {
-        const box = document.getElementById('container-table-nilai'), daftar = nilaiDaftar(ctx), stds = absenSiswa(ctx.cid), kkm = nilaiKKM();
+        const box = document.getElementById('container-table-nilai'), daftar = nilaiDaftar(ctx), stds = siswaKelas(ctx.cid, ctx.sem, ctx.tapel), kkm = nilaiKKM(), rs = rentangSemester(ctx.sem, ctx.tapel);
         let html = `<div class="ag-tabelinfo"><b>Untuk memindahkan nilai dari buku nilai.</b> Tambahkan satu kolom untuk setiap penilaian, lalu ketik nilainya.
             Sudah ada di Excel/Google Sheets? Blok angkanya saja, salin (<kbd>Ctrl</kbd>+<kbd>C</kbd>), klik sel pertama di tabel ini, lalu tempel (<kbd>Ctrl</kbd>+<kbd>V</kbd>).
             <kbd>Enter</kbd> turun ke siswa berikutnya, tombol panah berpindah sel. Nilai tersimpan otomatis.</div>`;
@@ -2834,9 +2996,10 @@ window.AGENDA_GURU_LOADED = true;
             <th scope="col" class="ag-stick-r">Rata-rata</th></tr></thead><tbody>`;
         stds.forEach((s, r) => {
             const sid = escapeHtml(s.StudentID), vals = [];
-            html += `<tr><th scope="row" class="ag-stick-l"><span class="ag-gridno">${r + 1}</span>${escapeHtml(s.StudentName)}</th>`;
+            html += `<tr><th scope="row" class="ag-stick-l"><span class="ag-gridno">${r + 1}</span>${escapeHtml(s.StudentName)}${siswaLabelHtml(s, rs.dari, rs.sampai)}</th>`;
             daftar.forEach((a, c) => {
                 const v = (recs[a.m].grades[s.StudentID] || [])[a.i], isi = agIsiNilai(v); vals.push(v);
+                if (!isi && a.tgl && !siswaAktifTgl(s, a.tgl)) { html += `<td><span class="ag-gridoff" data-off-r="${r}" title="Belum masuk / sudah keluar pada tanggal ini">·</span></td>`; return; }
                 html += `<td><input class="ag-gridin ${nilaiGridKelas(v, kkm)}" type="text" inputmode="decimal" enterkeyhint="next" autocomplete="off"
                     value="${isi ? escapeHtml(v) : ''}" data-sid="${sid}" data-m="${a.m}" data-i="${a.i}" data-r="${r}" data-c="${c}"
                     aria-label="Nilai ${escapeHtml(s.StudentName)}, ${escapeHtml(a.judul)}"
@@ -2905,19 +3068,31 @@ window.AGENDA_GURU_LOADED = true;
         });
     }
     function nilaiGridInput(el) { nilaiGridSimpan([el]); nilaiGridSegarkan([el]); nilaiSimpanNanti(); }
+    // Sel bertanda "·" (siswa tidak aktif pada tanggal itu) tetap dihitung sebagai bagian tabel saat menempel.
+    function nilaiGridAdaSel(r, c) { const tr = document.querySelector(`#container-table-nilai .ag-gridin[data-r="${r}"], #container-table-nilai [data-off-r="${r}"]`); return !!tr && !!document.querySelector(`#container-table-nilai .ag-gridin[data-c="${c}"]`); }
     function nilaiGridSel(r, c) { return document.querySelector(`#container-table-nilai .ag-gridin[data-r="${r}"][data-c="${c}"]`); }
+    // Sel isian berikutnya ke arah (dr, dc), melompati sel "·" siswa yang tidak aktif.
+    function nilaiGridCari(r, c, dr, dc) {
+        const maxR = document.querySelectorAll('#container-table-nilai tbody tr').length;
+        for (let k = 1; k <= 1000; k++) {
+            const rr = r + dr * k, cc = c + dc * k; if (rr < 0 || rr >= maxR || cc < 0) return null;
+            const t = nilaiGridSel(rr, cc); if (t) return t;
+            if (dc && !document.querySelector(`#container-table-nilai .ag-gridin[data-c="${cc}"]`)) return null;
+        }
+        return null;
+    }
     function nilaiGridKey(e) {
         const el = e.target, r = Number(el.dataset.r), c = Number(el.dataset.c);
         let t = null;
         if (e.key === 'Enter') {
             // Enter turun; di siswa terakhir pindah ke siswa pertama kolom berikutnya
-            t = e.shiftKey ? nilaiGridSel(r - 1, c) : (nilaiGridSel(r + 1, c) || nilaiGridSel(0, c + 1));
+            t = e.shiftKey ? nilaiGridCari(r, c, -1, 0) : (nilaiGridCari(r, c, 1, 0) || nilaiGridCari(-1, c + 1, 1, 0));
             if (!t) { e.preventDefault(); el.blur(); return; }
         }
-        else if (e.key === 'ArrowDown') t = nilaiGridSel(r + 1, c);
-        else if (e.key === 'ArrowUp') t = nilaiGridSel(r - 1, c);
-        else if (e.key === 'ArrowRight' && el.selectionEnd === el.value.length) t = nilaiGridSel(r, c + 1);
-        else if (e.key === 'ArrowLeft' && el.selectionStart === 0) t = nilaiGridSel(r, c - 1);
+        else if (e.key === 'ArrowDown') t = nilaiGridCari(r, c, 1, 0);
+        else if (e.key === 'ArrowUp') t = nilaiGridCari(r, c, -1, 0);
+        else if (e.key === 'ArrowRight' && el.selectionEnd === el.value.length) t = nilaiGridCari(r, c, 0, 1);
+        else if (e.key === 'ArrowLeft' && el.selectionStart === 0) t = nilaiGridCari(r, c, 0, -1);
         else return;
         e.preventDefault();
         if (t) { t.focus(); t.select(); }
@@ -2936,11 +3111,11 @@ window.AGENDA_GURU_LOADED = true;
             baris = baris.map(b => b.slice(1)); catatan.push('Kolom nama siswa diabaikan.');
         }
         const r0 = Number(el.dataset.r), c0 = Number(el.dataset.c), ubah = [];
-        let luar = 0, bukan = 0;
+        let luar = 0, bukan = 0, nonaktif = 0;
         baris.forEach((cells, dr) => cells.forEach((raw, dc) => {
             const v = nilaiGridNorm(raw); if (v === '') return;
             const t = nilaiGridSel(r0 + dr, c0 + dc);
-            if (!t) { luar++; return; }
+            if (!t) { if (nilaiGridAdaSel(r0 + dr, c0 + dc)) nonaktif++; else luar++; return; }
             if (!angka(v)) { bukan++; return; }
             t.value = v; ubah.push(t);
         }));
@@ -2952,6 +3127,7 @@ window.AGENDA_GURU_LOADED = true;
         const jmlKolom = Math.max(0, ...baris.map(b => b.length));
         if (luar) catatan.push(`${luar} nilai tidak muat karena tabel kurang ${nilaiGridSel(0, c0 + jmlKolom - 1) ? 'baris (jumlah siswa lebih sedikit)' : 'kolom — tambahkan kolom penilaian dulu, lalu tempel lagi'}.`);
         if (bukan) catatan.push(`${bukan} sel bukan angka dilewati.`);
+        if (nonaktif) catatan.push(`${nonaktif} nilai dilewati karena siswanya belum masuk / sudah keluar pada tanggal penilaian itu.`);
         Swal.fire({
             icon: ubah.length ? (luar ? 'warning' : 'success') : 'warning',
             title: ubah.length ? `${ubah.length} nilai ditempel` : 'Tidak ada nilai yang ditempel',
@@ -3206,7 +3382,7 @@ window.AGENDA_GURU_LOADED = true;
         const className = db.classes.find(c => String(c.ClassID) === String(cid))?.ClassName || cid;
         Swal.fire({ icon: 'info', title: 'Mengekspor', text: `Menyiapkan Excel...`, timer: 1500 });
         await ensureXLSX();
-        const wb = XLSX.utils.book_new(), stds = db.students.filter(s => String(s.ClassID) === String(cid));
+        const wb = XLSX.utils.book_new(), stds = siswaKelas(cid, semester);
         const targetMonths = semester === 'ganjil' ? ['07', '08', '09', '10', '11', '12'] : ['01', '02', '03', '04', '05', '06'];
         const monthNames = { '01': 'Jan', '02': 'Feb', '03': 'Mar', '04': 'Apr', '05': 'Mei', '06': 'Jun', '07': 'Jul', '08': 'Agu', '09': 'Sep', '10': 'Okt', '11': 'Nov', '12': 'Des' };
         let rekapSemester = {}; stds.forEach(s => rekapSemester[s.StudentID] = { Name: s.StudentName, SumFormatif: 0, CountFormatif: 0, SLM: 0, SAS: 0 });
@@ -3748,7 +3924,7 @@ window.AGENDA_GURU_LOADED = true;
         const cid = document.getElementById('absen-kelas').value;
         const tapel = getActiveTapel();
         const kelas = db.classes.find(c => String(c.ClassID) === String(cid))?.ClassName || cid;
-        const stds = db.students.filter(s => String(s.ClassID) === String(cid));
+        const stds = siswaKelas(cid, semester);
         const months = semester === 'ganjil' ? ['07', '08', '09', '10', '11', '12'] : ['01', '02', '03', '04', '05', '06'];
         const bulanAda = months.map(m => ({ m, data: exDataAbsenBulan(cid, m, tapel, stds) })).filter(b => b.data);
         if (!bulanAda.length) { Swal.fire('Belum Ada Data', `Belum ada data absensi ${kelas} pada semester ${semester} TP ${tapel}.`, 'info'); return false; }
@@ -3788,7 +3964,7 @@ window.AGENDA_GURU_LOADED = true;
         const cid = document.getElementById('nilai-kelas').value, mapel = document.getElementById('nilai-mapel').value;
         const tapel = getActiveTapel(), c = db.config || {};
         const kelas = db.classes.find(x => String(x.ClassID) === String(cid))?.ClassName || cid;
-        const stds = db.students.filter(s => String(s.ClassID) === String(cid));
+        const stds = siswaKelas(cid, semester);
         const months = semester === 'ganjil' ? ['07', '08', '09', '10', '11', '12'] : ['01', '02', '03', '04', '05', '06'];
 
         // Kolom Penilaian Harian sepanjang semester
@@ -3914,7 +4090,7 @@ window.AGENDA_GURU_LOADED = true;
         const sem = getNilaiSemester();
         const tapel = getActiveTapel(), c = db.config || {};
         const kelas = db.classes.find(x => String(x.ClassID) === String(cid))?.ClassName || cid;
-        const stds = db.students.filter(s => String(s.ClassID) === String(cid));
+        const stds = siswaKelas(cid, sem, tapel);
         const olahRec = findNilaiOlahan(cid, mapel, sem, tapel);
         let kktp = nilaiKKM();
         if (olahRec) { try { const st = JSON.parse(olahRec.Pengaturan || '{}'); if (exNum(st.kkm) !== null) kktp = exNum(st.kkm); } catch (e) { } }
@@ -4952,7 +5128,7 @@ window.AGENDA_GURU_LOADED = true;
         const tbody = document.getElementById('modal-desc-tbody');
         if (!tbody) return;
 
-        const stds = db.students.filter(s => String(s.ClassID) === String(cid));
+        const stds = siswaKelas(cid, getNilaiSemester());
         if (stds.length === 0) {
             tbody.innerHTML = '<tr><td colspan="6" class="text-center text-muted py-4">Belum ada siswa di kelas ini.</td></tr>';
             return;
@@ -5254,7 +5430,7 @@ window.AGENDA_GURU_LOADED = true;
         const selectSiswa = document.getElementById('rapor-siswa');
         if (!selectSiswa) return;
 
-        const stds = db.students.filter(s => String(s.ClassID) === String(cid));
+        const stds = siswaKelas(cid, raporCtx().sem);
         let html = '<option value="ALL">-- Cetak Seluruh Siswa di Kelas Ini (Massal / Batch) --</option>';
         stds.forEach(s => {
             const nisInfo = s.NIS ? ` [NIS: ${s.NIS}]` : (s.NISN ? ` [NISN: ${s.NISN}]` : '');
@@ -5347,7 +5523,7 @@ window.AGENDA_GURU_LOADED = true;
         const tp = document.getElementById('rapor-tp-label'); if (tp) tp.textContent = getActiveTapel();
         const box = document.getElementById('rapor-kesiapan'); if (!box) return;
         const ctx = raporCtx();
-        const stds = db.students.filter(s => String(s.ClassID) === String(ctx.cid));
+        const stds = siswaKelas(ctx.cid, ctx.sem, ctx.tapel);
         if (!ctx.cid || !stds.length) { box.innerHTML = `<div class="ag-empty"><i class="bi bi-people"></i><p>${ctx.cid ? 'Belum ada siswa di kelas ini.' : 'Pilih kelas terlebih dahulu.'}</p></div>`; renderRaporNav(); return; }
         const sel = document.getElementById('rapor-siswa')?.value;
         const st = {}; stds.forEach(s => st[s.StudentID] = raporStatusSiswa(ctx, s));
@@ -5393,7 +5569,7 @@ window.AGENDA_GURU_LOADED = true;
     }
     function renderRaporNav(st) {
         const box = document.getElementById('rapor-nav'); if (!box) return;
-        const ctx = raporCtx(), stds = db.students.filter(s => String(s.ClassID) === String(ctx.cid));
+        const ctx = raporCtx(), stds = siswaKelas(ctx.cid, ctx.sem, ctx.tapel);
         const sid = document.getElementById('rapor-siswa')?.value, pos = stds.findIndex(s => String(s.StudentID) === String(sid));
         if (pos < 0) { box.innerHTML = ''; return; }
         const s = stds[pos], t = (st && st[s.StudentID]) || raporStatusSiswa(ctx, s);
@@ -5418,7 +5594,7 @@ window.AGENDA_GURU_LOADED = true;
         sel.value = sid; previewRaporSiswa(); renderRaporKesiapan();
     }
     function raporGeser(n) {
-        const ctx = raporCtx(), stds = db.students.filter(s => String(s.ClassID) === String(ctx.cid));
+        const ctx = raporCtx(), stds = siswaKelas(ctx.cid, ctx.sem, ctx.tapel);
         const sel = document.getElementById('rapor-siswa'), pos = stds.findIndex(s => String(s.StudentID) === String(sel.value)) + n;
         if (pos < 0 || pos >= stds.length) return;
         sel.value = stds[pos].StudentID; if (raporBuka) raporBuka = String(stds[pos].StudentID);
@@ -5504,7 +5680,7 @@ window.AGENDA_GURU_LOADED = true;
         const semester = document.getElementById('rapor-semester')?.value || 'genap';
         const tapel = document.getElementById('rapor-tapel')?.value.trim() || getActiveTapel();
 
-        const stds = db.students.filter(s => String(s.ClassID) === String(cid));
+        const stds = siswaKelas(cid, semester, tapel);
         if (stds.length === 0) return Swal.fire('Informasi', 'Belum ada siswa di kelas ini.', 'info');
 
         const selectStudent = document.getElementById('modal-catatan-select-siswa');
@@ -5962,7 +6138,7 @@ window.AGENDA_GURU_LOADED = true;
         const cid = document.getElementById('rapor-kelas')?.value;
         const sem = document.getElementById('rapor-semester')?.value || 'genap';
         const tapel = document.getElementById('rapor-tapel')?.value.trim() || getActiveTapel();
-        const stds = db.students.filter(s => String(s.ClassID) === String(cid));
+        const stds = siswaKelas(cid, sem, tapel);
         if (!stds.length) return Swal.fire('Informasi', 'Belum ada siswa di kelas ini.', 'info');
         try { bootstrap.Modal.getInstance(document.getElementById('modalCatatanWali'))?.hide(); } catch (e) { }
         const adaPoin = (db.poin || []).some(p => stds.some(s => s.StudentID === p.StudentID) && cwBulanSemester(sem, tapel).includes(String(p.Tanggal || '').slice(0, 7)));
@@ -6094,7 +6270,7 @@ window.AGENDA_GURU_LOADED = true;
         if (!container) return;
 
         const className = db.classes.find(c => String(c.ClassID) === String(cid))?.ClassName || '-';
-        const stds = db.students.filter(s => String(s.ClassID) === String(cid));
+        const stds = siswaKelas(cid, raporCtx().sem);
 
         if (!cid) {
             container.innerHTML = '<div class="text-center text-muted py-5"><i class="bi bi-diagram-3 fs-1 text-primary d-block mb-2"></i>Pilih Kelas / Rombel terlebih dahulu untuk menampilkan rapor.</div>';
@@ -6748,7 +6924,7 @@ window.AGENDA_GURU_LOADED = true;
         const kepsekNip = db.config.headmasterNIP || '';
 
         const className = db.classes.find(c => String(c.ClassID) === String(cid))?.ClassName || cid;
-        const allStds = db.students.filter(s => String(s.ClassID) === String(cid));
+        const allStds = siswaKelas(cid, raporCtx().sem);
 
         let targetStudents = [];
         if (studentId === 'ALL') {
@@ -7222,7 +7398,7 @@ window.AGENDA_GURU_LOADED = true;
         const box = document.getElementById('ekskul-subview-input'); if (!box) return;
         const ctx = ekskulCtx(), tp = document.getElementById('ekskul-tp-label'); if (tp) tp.textContent = 'TP ' + ctx.tapel;
         if (!ctx.cid) { box.innerHTML = '<div class="card-custom"><div class="card-body"><div class="alert alert-secondary text-center mb-0">Pilih kelas terlebih dahulu.</div></div></div>'; return; }
-        const stds = absenSiswa(ctx.cid);
+        const stds = siswaKelas(ctx.cid, ctx.sem, ctx.tapel);
         if (!stds.length) { box.innerHTML = '<div class="card-custom"><div class="card-body"><div class="alert alert-secondary text-center mb-0">Belum ada siswa di kelas ini. Tambahkan siswa di menu Manajemen Kelas.</div></div></div>'; return; }
         const recs = ekskulRec(ctx);
         const nama = [];
@@ -7332,7 +7508,7 @@ window.AGENDA_GURU_LOADED = true;
     function ekskulSemuaIkut() {
         const ctx = ekskulCtx(), kg = ekskulKegiatan; if (!ctx.cid || !kg) return;
         const sudah = new Set(ekskulRec(ctx).filter(e => ekskulSama(e.NamaEkskul, kg)).map(e => String(e.StudentID)));
-        const baru = absenSiswa(ctx.cid).filter(s => !sudah.has(String(s.StudentID)));
+        const baru = siswaKelas(ctx.cid, ctx.sem, ctx.tapel).filter(s => !sudah.has(String(s.StudentID)));
         if (!baru.length) return Swal.fire({ icon: 'info', title: 'Semua siswa sudah ikut', timer: 1500, showConfirmButton: false });
         baru.forEach((s, i) => db.ekskul.push({
             EkskulID: 'eks_' + Date.now() + '_' + i, ClassID: ctx.cid, StudentID: s.StudentID, StudentName: s.StudentName,
@@ -7456,7 +7632,7 @@ window.AGENDA_GURU_LOADED = true;
         const box = document.getElementById('koku-subview-input'); if (!box) return;
         const cid = document.getElementById('koku-kelas')?.value;
         if (!cid) { box.innerHTML = '<div class="card-custom"><div class="card-body"><div class="alert alert-secondary text-center mb-0">Pilih kelas terlebih dahulu.</div></div></div>'; return; }
-        const stds = absenSiswa(cid);
+        const stds = siswaKelas(cid);
         if (!stds.length) { box.innerHTML = '<div class="card-custom"><div class="card-body"><div class="alert alert-secondary text-center mb-0">Belum ada siswa di kelas ini. Tambahkan siswa di menu Manajemen Kelas.</div></div></div>'; return; }
         const projs = kokuProjekKelas(cid);
         if (kokuPilih !== 'baru' && !projs.some(p => p.RecordID === kokuPilih)) kokuPilih = projs.length ? projs[0].RecordID : 'baru';
@@ -7565,7 +7741,7 @@ window.AGENDA_GURU_LOADED = true;
     }
     function kokuIsiKosong() {
         const rec = kokuRecAktif(); if (!rec) return;
-        const data = kokuData(rec), kosong = absenSiswa(rec.ClassID).filter(s => !(data[s.StudentID] && data[s.StudentID].Kategori));
+        const data = kokuData(rec), kosong = siswaKelas(rec.ClassID, rec.Tanggal ? semesterDariTanggal(rec.Tanggal) : '').filter(s => !(data[s.StudentID] && data[s.StudentID].Kategori));
         if (!kosong.length) return Swal.fire({ icon: 'info', title: 'Semua siswa sudah dinilai', timer: 1500, showConfirmButton: false });
         kosong.forEach(s => { data[s.StudentID] = { Kategori: 'Baik', Narasi: kokuNarasi(s.StudentName, rec, 'Baik') }; });
         rec.KokuData = JSON.stringify(data); syncDB(); renderKokuInput();
@@ -8509,7 +8685,7 @@ window.AGENDA_GURU_LOADED = true;
         const box = document.getElementById('poin-subview-input'); if (!box) return;
         const cid = document.getElementById('poin-kelas')?.value;
         if (!cid) { box.innerHTML = '<div class="card-custom"><div class="card-body"><div class="alert alert-secondary text-center mb-0">Pilih kelas terlebih dahulu.</div></div></div>'; return; }
-        const stds = absenSiswa(cid);
+        const stds = absenSiswaTgl(cid, agTglHariIni());
         if (!stds.length) { box.innerHTML = '<div class="card-custom"><div class="card-body"><div class="alert alert-secondary text-center mb-0">Belum ada siswa di kelas ini. Tambahkan siswa di menu Manajemen Kelas.</div></div></div>'; return; }
         const ids = new Set(stds.map(s => String(s.StudentID)));
         poinPilih = new Set([...poinPilih].filter(x => ids.has(x)));
@@ -9396,7 +9572,7 @@ window.AGENDA_GURU_LOADED = true;
         const keepManual = {};
         if (!resetManual) pnRows.forEach(r => { if (r.manual) keepManual[r.sid] = r.akhir; });
 
-        const students = db.students.filter(st => String(st.ClassID) === String(cid));
+        const students = siswaKelas(cid, sem, tapel);
         pnRows = students.map(st => {
             const k = getNilaiKomponen(cid, st.StudentID, subj, sem, tapel);
             const parts = ['harian', 'pts', 'pas', 'hadir'].filter(key => k[key] !== null && s.bobot[key] > 0);
@@ -9594,7 +9770,7 @@ window.AGENDA_GURU_LOADED = true;
     }
 
     function buildRekapData(cid, sem, tapel) {
-        const students = db.students.filter(s => String(s.ClassID) === String(cid));
+        const students = siswaKelas(cid, sem, tapel);
         const perStudent = students.map(st => {
             const grades = getStudentAllGrades(cid, st.StudentID, sem, tapel);
             const att = getStudentAttendanceSummary(cid, st.StudentID, sem, tapel);

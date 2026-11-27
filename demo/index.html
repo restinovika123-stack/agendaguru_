@@ -1192,6 +1192,13 @@
         .ag-namecell { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
         .ag-wa-mini { flex: 0 0 auto; width: 32px; height: 32px; border-radius: 8px; border: 1px solid #CFE7DA; background: #FFFFFF; color: var(--status-success); padding: 0; }
         .ag-total { font-weight: 700; }
+        /* Siswa keluar / pindah di Manajemen Kelas */
+        .ag-keluarbox { margin-top: 16px; border: 1px dashed #C9D1DD; border-radius: 12px; padding: 10px 14px; background: #F8FAFC; }
+        .ag-keluarbox summary { cursor: pointer; font-weight: 700; color: #4A5468; font-size: 0.9rem; padding: 4px 0; }
+        .ag-keluarbox summary i { margin-right: 6px; }
+        .ag-keluarbox[open] summary { margin-bottom: 6px; }
+        .ag-keluarbox .ag-studentrow { opacity: .8; }
+        .ag-gridoff { color: #A0A8B8; font-weight: 700; }
         /* Isi Banyak: tabel nilai yang bisa diketik & ditempel dari Excel */
         .ag-gridin { width: 58px; height: 36px; border: 1px solid #D5DBE5; border-radius: 8px; text-align: center; font-size: 0.9rem; font-weight: 700; color: var(--navy-deep); background: #FFFFFF; padding: 0 4px; }
         .ag-gridin:focus { outline: none; border-color: var(--teal-accent); box-shadow: 0 0 0 3px rgba(21, 154, 156, .25); }
@@ -3150,6 +3157,11 @@
                                     <label class="form-label small fw-bold mb-1">No. WhatsApp / HP Orang Tua</label>
                                     <input type="text" class="form-control" id="student-form-phone" placeholder="Cth: 081234567890 (Untuk Notifikasi & Broadcast)">
                                 </div>
+                                <div class="col-md-6 col-12">
+                                    <label class="form-label small fw-bold mb-1" for="student-form-masuk">Tanggal masuk kelas <span class="text-muted fw-normal">(Opsional)</span></label>
+                                    <input type="date" class="form-control" id="student-form-masuk">
+                                    <div class="form-text">Isi hanya untuk siswa pindahan/baru di tengah tahun. Absensi sebelum tanggal ini tidak dihitung.</div>
+                                </div>
                             </div>
                         </div>
 
@@ -3318,8 +3330,8 @@
 
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="demo-data.js?v=20261119054501"></script>
-<script src="app.js?v=20261119054501"></script>
+    <script src="demo-data.js?v=20261119064245"></script>
+<script src="app.js?v=20261119064245"></script>
     
 </body>
 
