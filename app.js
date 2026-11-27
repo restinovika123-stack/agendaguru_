@@ -1,4 +1,64 @@
 window.AGENDA_GURU_LOADED = true;
+    // =====================================================================
+    // DIAGNOSA KONEKSI — mengubah error teknis dari Apps Script/browser menjadi
+    // penyebab + langkah perbaikan yang jelas untuk guru. Dipakai layar awal, login,
+    // dan layar "Hubungkan ke Apps Script" (api.js).
+    // =====================================================================
+    (function () {
+        const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+        const MENU = '<b>Buka Spreadsheet AgendaGuru Anda → menu <u>AgendaGuru</u> → <u>Cek Pemasangan &amp; Alamat Aplikasi</u></b>, lalu ikuti tanda ❌ yang muncul.';
+        const MENU_LAMA = 'Jika menu itu belum ada (Code.gs versi lama): Ekstensi → Apps Script → pilih fungsi <code>izinkanAkses</code> → ▶ Jalankan → Tinjau izin → <b>centang semua kotak / Pilih semua</b> → Izinkan. Lalu Terapkan → Kelola deployment → ✏️ Edit → Versi: <b>Versi baru</b> → Terapkan.';
+        function teks(err) { return String((err && err.message) || err || ''); }
+        // Pesan izin bisa berbahasa Inggris atau Indonesia (mengikuti bahasa akun Google)
+        function izin(err) {
+            return /permission to call|Required permissions|Authorization is required|not have permission|izin untuk memanggil|tidak memiliki izin|izin yang diperlukan|otorisasi diperlukan|memerlukan otorisasi|perlu otorisasi/i.test(teks(err));
+        }
+        function linkCek() {
+            const u = String(window.AGENDA_API_URL || '');
+            return /^https:\/\/script\.google\.com\/.+\/exec$/.test(u) ? u + '?halaman=cek' : '';
+        }
+        window.agIzinBelumDiberikan = izin;
+        window.AG_LANGKAH_IZIN = 'Buka Spreadsheet AgendaGuru Anda → menu AgendaGuru → Cek Pemasangan & Alamat Aplikasi, lalu ikuti petunjuknya (centang SEMUA kotak izin). Jika menu itu belum ada: Ekstensi → Apps Script → pilih izinkanAkses → ▶ Jalankan → centang semua izin → Izinkan, lalu Terapkan → Kelola deployment → Edit → Versi baru → Terapkan.';
+        // Mengembalikan { judul, html, jenis } untuk ditampilkan di Swal atau layar hubungkan.
+        window.agDiagnosaKoneksi = function (err) {
+            const t = teks(err), cek = linkCek();
+            const tombolCek = cek ? `<p class="mt-2 mb-0"><a href="${esc(cek)}" target="_blank" rel="noopener" style="font-weight:700;color:#159A9C">🔍 Buka halaman Cek Pemasangan ↗</a></p>` : '';
+            const detail = t ? `<div style="margin-top:10px;font-size:11px;color:#8993A4">Pesan teknis: ${esc(t)}</div>` : '';
+            if (izin(t)) return {
+                jenis: 'izin', judul: 'Izin Google belum lengkap',
+                html: `<div class="text-start small">Alamat aplikasi sudah benar, tetapi Apps Script belum mendapat <b>semua</b> izin yang dibutuhkan. Ini sering terjadi bila ada kotak izin yang tidak dicentang.<br><br><b>Cara memperbaiki (±2 menit):</b><br>${MENU}<br><br><span class="text-muted">${MENU_LAMA}</span>${tombolCek}${detail}</div>`
+            };
+            if (typeof navigator !== 'undefined' && navigator.onLine === false) return {
+                jenis: 'offline', judul: 'Perangkat sedang offline',
+                html: '<div class="small">Periksa sambungan internet (data seluler / Wi-Fi), lalu muat ulang halaman.</div>'
+            };
+            if (/HTTP 404/.test(t)) return {
+                jenis: 'alamat', judul: 'Alamat aplikasi tidak ditemukan',
+                html: `<div class="text-start small">Alamat Apps Script yang tersimpan sudah tidak berlaku (deployment dihapus/diarsipkan, atau alamatnya salah salin).<br><br><b>Cara memperbaiki:</b> ${MENU} Salin alamat aplikasi yang ditampilkan di sana.${detail}</div>`
+            };
+            if (/Failed to fetch|NetworkError|Load failed|network|tidak valid|HTTP \d/i.test(t)) return {
+                jenis: 'akses', judul: 'Aplikasi Web belum bisa diakses',
+                html: `<div class="text-start small">Internet Anda tersambung, tetapi Google menolak membuka Apps Script Anda. Penyebab paling sering:
+                    <ol style="padding-left:18px;margin:8px 0">
+                        <li>Pengaturan <b>Yang memiliki akses</b> bukan <b>Siapa saja</b> (misalnya "Siapa saja yang memiliki Akun Google").</li>
+                        <li><b>Jalankan sebagai</b> bukan <b>Saya</b>.</li>
+                        <li>Izin Google belum diberikan / ada kotak izin yang tidak dicentang.</li>
+                        <li>Memakai <b>akun sekolah (belajar.id)</b> yang dibatasi admin. Gunakan Gmail pribadi.</li>
+                    </ol>
+                    <b>Cara termudah:</b> ${MENU}<br><span class="text-muted">Setelah mengubah pengaturan deployment, pilih <b>Versi baru</b> lalu Terapkan.</span>${tombolCek}${detail}</div>`
+            };
+            return {
+                jenis: 'lain', judul: 'Tidak dapat terhubung ke server',
+                html: `<div class="text-start small">Terjadi kendala saat menghubungi Apps Script Anda.<br><br>${MENU}${tombolCek}${detail}</div>`
+            };
+        };
+        // Tampilkan hasil diagnosa sebagai dialog (dipanggil dari mana saja).
+        window.agTampilGagalServer = function (err, judulDepan) {
+            const d = window.agDiagnosaKoneksi(err);
+            if (typeof Swal === 'undefined') { alert(d.judul + '\n\n' + teks(err)); return; }
+            return Swal.fire({ icon: d.jenis === 'offline' ? 'info' : 'warning', title: (judulDepan ? judulDepan + ': ' : '') + d.judul, html: d.html, confirmButtonText: 'Mengerti', width: 560 });
+        };
+    })();
     // --- Lazy-load library besar (xlsx, jsPDF) hanya saat dibutuhkan ---
     // PENTING: library ini SENGAJA tidak dimuat otomatis lewat <script src> di head lagi.
     // Salah satu dari library besar ini memicu pelanggaran Content Security Policy sandbox
@@ -387,7 +447,7 @@ window.AGENDA_GURU_LOADED = true;
                     Swal.fire('Gagal', 'Tidak bisa mengambil data dari server.', 'error');
                 }
             })
-            .withFailureHandler(err => Swal.fire('Gagal', 'Tidak bisa terhubung ke server: ' + err, 'error'))
+            .withFailureHandler(err => agTampilGagalServer(err))
             .getAllData(getToken());
     }
 
@@ -451,7 +511,8 @@ window.AGENDA_GURU_LOADED = true;
             updateSyncIndicator();
         } else {
             showAuthScreen(true);
-            Swal.fire('Tidak dapat terhubung', 'Periksa koneksi internet, lalu muat ulang halaman.', 'error');
+            if (err === 'timeout') Swal.fire('Server lambat merespons', 'Apps Script belum membalas setelah 20 detik. Periksa internet, lalu muat ulang halaman. Jika terus terjadi, buka menu AgendaGuru → Cek Pemasangan & Alamat Aplikasi di Spreadsheet Anda.', 'warning');
+            else agTampilGagalServer(err);
         }
     }
 
@@ -509,16 +570,10 @@ window.AGENDA_GURU_LOADED = true;
                     .withSuccessHandler(st => finish(() => showAuthScreen(!!(st && st.registered))))
                     .withFailureHandler(err => finish(() => {
                         showAuthScreen(true);
-                        if (window.agIzinBelumDiberikan && window.agIzinBelumDiberikan(err)) return Swal.fire({
-                            icon: 'warning', title: 'Izin Apps Script belum diberikan',
-                            html: '<div class="text-start small">Alamat aplikasi sudah benar, tetapi Apps Script belum diizinkan membuka Spreadsheet Anda.<br><br><b>Cara memperbaiki (±2 menit):</b><br>' + escapeHtml(window.AG_LANGKAH_IZIN) + '</div>',
-                            footer: '<small class="text-muted">' + escapeHtml((err && err.message) || err) + '</small>'
-                        });
+                        const d = agDiagnosaKoneksi(err);
                         Swal.fire({
-                            icon: 'error', title: 'Tidak dapat terhubung ke server',
-                            html: 'Periksa koneksi internet. Jika masih gagal, pastikan Aplikasi Web Apps Script di-deploy dengan akses <b>Siapa saja</b>.' +
-                                (typeof agendaGuruShowConnect === 'function' && !window.AGENDA_NATIVE_GAS ? '<br><br><a href="javascript:void(0)" onclick="Swal.close();agendaGuruShowConnect()">Ganti alamat Apps Script</a>' : ''),
-                            footer: '<small class="text-muted">' + escapeHtml((err && err.message) || err) + '</small>'
+                            icon: d.jenis === 'offline' ? 'info' : 'warning', title: d.judul, html: d.html, width: 560, confirmButtonText: 'Mengerti',
+                            footer: typeof agendaGuruShowConnect === 'function' && !window.AGENDA_NATIVE_GAS ? '<a href="javascript:void(0)" onclick="Swal.close();agendaGuruShowConnect()">Ganti alamat Apps Script</a>' : undefined
                         });
                     }))
                     .getAuthStatus();
@@ -724,7 +779,7 @@ window.AGENDA_GURU_LOADED = true;
         };
         const onFail = err => {
             setAuthBusy(false);
-            Swal.fire('Gagal', 'Tidak bisa terhubung ke server: ' + ((err && err.message) || err), 'error');
+            agTampilGagalServer(err);
         };
         setAuthBusy(true);
         if (mode === 'login') {
@@ -784,7 +839,7 @@ window.AGENDA_GURU_LOADED = true;
     function serverJanji(fn, args) {
         return new Promise((ok, gagal) => google.script.run.withSuccessHandler(ok).withFailureHandler(gagal)[fn](...(args || [])));
     }
-    const pesanGagalServer = err => 'Tidak bisa terhubung ke server: ' + ((err && err.message) || err);
+    const pesanGagalServer = err => { const d = agDiagnosaKoneksi(err); return d.judul + (d.jenis === 'offline' ? '.' : '. Di Spreadsheet, buka menu AgendaGuru → Cek Pemasangan & Alamat Aplikasi untuk memperbaikinya.'); };
     const CARA_LEWAT_SPREADSHEET = '<div class="small text-start mt-3 p-2 rounded" style="background:#F5F7FA;line-height:1.5">' +
         '<b>Tidak menerima email?</b> Buka Google Spreadsheet AgendaGuru Anda, lalu klik menu <b>AgendaGuru → Atur Ulang Password Login</b>.</div>';
 
@@ -889,7 +944,7 @@ window.AGENDA_GURU_LOADED = true;
                 if (res && res.ok) Swal.fire('Berhasil', 'Password berhasil diganti.', 'success');
                 else Swal.fire('Gagal', (res && res.message) || 'Password gagal diganti.', 'error');
             })
-            .withFailureHandler(err => Swal.fire('Gagal', 'Tidak bisa terhubung ke server: ' + err, 'error'))
+            .withFailureHandler(err => agTampilGagalServer(err))
             .changePassword(getToken(), r.value.o, r.value.n);
     }
 
@@ -1157,11 +1212,23 @@ window.AGENDA_GURU_LOADED = true;
         const caraLain = `<details style="text-align:left;margin-top:10px"><summary style="cursor:pointer;font-weight:600">Cara untuk perangkat lain</summary>${lain.map(j => { const x = langkahInstal(j); return `<div style="margin-top:8px"><b>${x.judul}</b>${daftar(x.langkah)}</div>`; }).join('')}</details>`;
 
         let isi;
-        if (native) {
+        // Alamat /exec yang terbukti benar (Code.gs v5+). Tanpa itu aplikasi terpasang bisa memakai
+        // alamat server yang salah dan gagal terhubung, jadi guru diminta menempel alamat dari bilah alamat.
+        const execPasti = !!(window.AGENDA_SERVER_INFO && window.AGENDA_SERVER_INFO.urlPasti && /\/exec$/.test(window.AGENDA_SERVER_INFO.url || ''));
+        const tombolInstal = () => `<a id="btn-buka-instal" href="${alamatPemasangan()}" target="_blank" rel="noopener" class="btn btn-primary w-100 mb-2"><i class="bi bi-download"></i> Buka Halaman Pemasangan</a>
+                <div class="small text-muted text-start">Halaman baru akan terbuka. Masuk dengan email &amp; password Anda, lalu ikuti tombol <b>Instal</b> yang muncul.</div>`;
+        if (native && !execPasti) {
+            isi = `<p class="text-muted mb-3">Pasang AgendaGuru sebagai aplikasi agar bisa dibuka dari ikon di layar HP, tablet, atau laptop, layar penuh tanpa bilah alamat.</p>
+                <div id="instal-alamat" class="text-start small" style="background:#F6F8FB;border-radius:10px;padding:12px 14px">
+                    <b>Langkah sekali saja:</b> salin alamat halaman ini dari <b>bilah alamat browser</b> di bagian paling atas (berawalan <code>https://script.google.com/macros/s/</code> dan berakhiran <code>/exec</code>), lalu tempel di sini.
+                    <input id="instal-url" class="form-control mt-2" placeholder="https://script.google.com/macros/s/.../exec" autocomplete="off">
+                    <div id="instal-msg" class="mt-1" style="min-height:18px"></div>
+                    <button type="button" id="btn-instal-cek" class="btn btn-primary w-100 mt-1">Lanjutkan</button>
+                </div>`;
+        } else if (native) {
             // Dari link /exec: buka halaman pemasangan (otomatis terhubung ke Apps Script ini)
             isi = `<p class="text-muted mb-3">Pasang AgendaGuru sebagai aplikasi agar bisa dibuka dari ikon di layar HP, tablet, atau laptop, layar penuh tanpa bilah alamat.</p>
-                <a id="btn-buka-instal" href="${alamatPemasangan()}" target="_blank" rel="noopener" class="btn btn-primary w-100 mb-2"><i class="bi bi-download"></i> Buka Halaman Pemasangan</a>
-                <div class="small text-muted text-start">Halaman baru akan terbuka. Masuk dengan email &amp; password Anda, lalu ikuti tombol <b>Instal</b> yang muncul.</div>`;
+                ${tombolInstal()}`;
         } else if (installPromptEvent) {
             isi = `<p class="text-muted mb-3">Pasang AgendaGuru agar bisa dibuka dari ikon di layar, layar penuh seperti aplikasi biasa.</p>
                 <button type="button" id="btn-instal-asli" class="btn btn-primary w-100 mb-2"><i class="bi bi-download"></i> Instal Sekarang</button>`;
@@ -1193,6 +1260,29 @@ window.AGENDA_GURU_LOADED = true;
                 };
                 const l = document.getElementById('btn-buka-instal');
                 if (l) l.addEventListener('click', () => { setInstallState('nanti'); setTimeout(() => Swal.close(), 300); });
+                const cek = document.getElementById('btn-instal-cek');
+                if (cek) cek.onclick = () => {
+                    const msg = document.getElementById('instal-msg');
+                    const u = String(document.getElementById('instal-url').value || '').trim().replace(/[?#].*$/, '');
+                    if (!/^https:\/\/script\.google\.com\/(a\/macros\/[^\/]+|macros)\/s\/[A-Za-z0-9_-]+\/exec$/.test(u)) {
+                        msg.className = 'mt-1 text-danger'; msg.textContent = 'Alamat harus berawalan https://script.google.com/ dan berakhiran /exec.'; return;
+                    }
+                    cek.disabled = true; msg.className = 'mt-1 text-muted'; msg.textContent = 'Memeriksa alamat…';
+                    const pakai = () => {
+                        window.AGENDA_SERVER_INFO = Object.assign({}, window.AGENDA_SERVER_INFO, { url: u, urlPasti: true });
+                        document.getElementById('instal-alamat').outerHTML = tombolInstal();
+                        document.getElementById('btn-buka-instal').addEventListener('click', () => { setInstallState('nanti'); setTimeout(() => Swal.close(), 300); });
+                    };
+                    google.script.run
+                        .withSuccessHandler(ok => {
+                            if (ok) return pakai();
+                            cek.disabled = false; msg.className = 'mt-1 text-danger';
+                            msg.textContent = 'Alamat ini tidak membuka AgendaGuru milik Anda. Salin ulang dari bilah alamat browser.';
+                        })
+                        // Code.gs lama belum punya pemeriksa alamat: alamat dari bilah alamat dipakai apa adanya
+                        .withFailureHandler(() => pakai())
+                        .catatAlamatAplikasi(u);
+                };
             }
         }).then(r => {
             if (r.isConfirmed) setInstallState('terpasang');

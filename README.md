@@ -50,8 +50,10 @@ Setiap kali Code.gs diperbarui, ulangi langkah 2–3 di template agar pembeli ba
 ### Yang dilakukan pembeli (lihat https://agendaguru-id.vercel.app)
 1. Klik **Buat Salinan Template** → **Buat salinan**.
 2. Di salinan: **Ekstensi → Apps Script → Terapkan → Deployment baru → Aplikasi web**
-   (Jalankan sebagai **Saya**, akses **Siapa saja**), lalu izinkan akses.
-3. Di Spreadsheet: menu **AgendaGuru → Buka Aplikasi**, lalu daftar akun dengan **Kode Lisensi**.
+   (Jalankan sebagai **Saya**, akses **Siapa saja**), izinkan akses dan centang **semua** kotak izin.
+3. Di jendela **Penerapan berhasil**, salin URL **Aplikasi web** (/exec), klik link-nya, lalu daftar akun dengan **Kode Lisensi**.
+4. Jika gagal terhubung: menu **AgendaGuru → Cek Pemasangan & Alamat Aplikasi** (izin, alamat, uji koneksi ✅/❌).
+   Panel yang sama bisa dibuka lewat `<alamat aplikasi>/exec?halaman=cek` (untuk membantu pembeli lewat WhatsApp).
 
 > Pengaman: jika template terlanjur pernah dipakai, akun/sesi/lisensi yang ikut tersalin otomatis
 > dihapus saat salinan pertama kali dibuka, sehingga setiap pembeli memulai dengan akun sendiri.

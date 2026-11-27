@@ -127,6 +127,13 @@
             if (info && Number(info.apiVersion || 0) < MIN_API_VERSION) {
                 showBanner('Code.gs di Spreadsheet Anda versi lama. Salin Code.gs terbaru ke Apps Script lalu buat deployment versi baru.');
             }
+            // Alamat ini terbukti bekerja: catat di Spreadsheet (Code.gs v5+) agar panel Cek Pemasangan
+            // dan halaman pemasangan aplikasi memakai alamat yang benar.
+            if (info && Number(info.apiVersion || 0) >= 5 && !info.urlPasti) {
+                rawCall(apiUrl, 'catatAlamatAplikasi', [apiUrl]).then(function (ok) {
+                    if (ok && window.AGENDA_SERVER_INFO) { window.AGENDA_SERVER_INFO.url = apiUrl; window.AGENDA_SERVER_INFO.urlPasti = true; }
+                }, function () { });
+            }
         }, function () { /* offline: diabaikan, aplikasi memakai cache */ });
     }
 
@@ -180,7 +187,14 @@
                     location.reload();
                 }).catch(function (err) {
                     btn.disabled = false; msg.style.color = '#C44747';
-                    msg.textContent = window.agIzinBelumDiberikan(err) ? 'Izin Apps Script belum diberikan. ' + window.AG_LANGKAH_IZIN : 'Gagal terhubung: ' + (err && err.message ? err.message : err);
+                    if (window.agDiagnosaKoneksi) {
+                        // Diagnosa memakai alamat yang sedang diuji (untuk tautan Cek Pemasangan)
+                        var lama = window.AGENDA_API_URL; window.AGENDA_API_URL = u;
+                        var d = window.agDiagnosaKoneksi(err); window.AGENDA_API_URL = lama;
+                        msg.innerHTML = '<b>' + d.judul + '</b><div style="color:#172B4D;margin-top:6px;max-height:40vh;overflow:auto">' + d.html + '</div>';
+                    } else {
+                        msg.textContent = window.agIzinBelumDiberikan(err) ? 'Izin Apps Script belum diberikan. ' + window.AG_LANGKAH_IZIN : 'Gagal terhubung: ' + (err && err.message ? err.message : err);
+                    }
                 });
             };
             var demo = document.getElementById('ag-demo-btn'); if (demo) demo.onclick = function () { wrap.remove(); };

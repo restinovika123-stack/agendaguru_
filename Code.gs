@@ -21,7 +21,8 @@ const SUPPORT_WA = '6285788408882';
 // v2: koleksi tambahan otomatis (sheet "X_..."), dipakai Pengolah Nilai.
 // v3: lisensi (kode lisensi diverifikasi ke server lisensi penjual).
 // v4: lupa password (kode lewat email / menu Spreadsheet) dan penguncian fungsi perawatan.
-const API_VERSION = 4;
+// v5: panel "Cek Pemasangan & Alamat Aplikasi" di menu Spreadsheet dan halaman ?halaman=cek.
+const API_VERSION = 5;
 // Alamat Aplikasi Web server lisensi milik penjual (berakhiran /exec).
 const LICENSE_SERVER_URL = 'https://script.google.com/macros/s/AKfycbzyQBF32jM2Gwr5ShNV1Ga2O3X3XqFed9OdPt8jgtparnbIMVozwZW2PJ2RiAJcS-7uTg/exec';
 
@@ -44,44 +45,224 @@ function guardCopiedProject_() {
   p.setProperty('PROJECT_SCRIPT_ID', sid);
 }
 
-/** Menu "AgendaGuru" di Spreadsheet agar guru mudah membuka aplikasi. */
+/* =====================================================================
+ * MENU SPREADSHEET & PANDUAN PEMASANGAN
+ * Menu "Cek Pemasangan & Alamat Aplikasi" membuka panel yang memeriksa
+ *  1) izin Google (semua kotak harus dicentang), 2) Aplikasi Web sudah di-deploy,
+ *  3) aplikasi bisa diakses dari internet dengan versi Code.gs terbaru.
+ * Langkah yang belum beres ditandai ❌ beserta cara memperbaikinya; jika semua ✅,
+ * tombol "Buka AgendaGuru" muncul. Halaman yang sama: <alamat>/exec?halaman=cek
+ * ===================================================================== */
+// Catatan: dari menu Spreadsheet, ScriptApp.getService().getUrl() sering TIDAK mengembalikan alamat /exec.
+// Karena itu panduan utama meminta guru menyalin & membuka link "Aplikasi web" dari jendela deploy.
+// Saat link itu dibuka (doGet), alamatnya dicatat di APP_URL agar menu ini bisa menampilkannya.
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('AgendaGuru')
-    .addItem('Buka Aplikasi', 'menuBukaAplikasi')
-    .addItem('Cara Mengaktifkan Aplikasi', 'menuCaraAktifkan')
+    .addItem('🔧 Cek Pemasangan & Alamat Aplikasi', 'menuPasangBuka')
     .addSeparator()
     .addItem('Atur Ulang Password Login', 'menuAturUlangPassword')
     .addToUi();
 }
+// Nama lama (dipakai Spreadsheet yang menunya belum dimuat ulang)
+function menuBukaAplikasi() { menuPasangBuka(); }
+function menuCaraAktifkan() { menuPasangBuka(); }
 
-function menuBukaAplikasi() {
-  let url = '';
-  try { url = ScriptApp.getService().getUrl() || ''; } catch (e) { }
-  if (!url || !/\/exec$/.test(url)) return menuCaraAktifkan();
-  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-  const html = HtmlService.createHtmlOutput(
-    '<div style="font-family:system-ui,sans-serif;color:#172B4D">' +
-    '<p style="margin-top:0">Klik tombol di bawah untuk membuka AgendaGuru. Simpan (bookmark) halamannya agar mudah dibuka lagi.</p>' +
-    '<p><a href="' + esc(url) + '" target="_blank" style="display:inline-block;background:#159A9C;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:700">Buka AgendaGuru ↗</a></p>' +
-    '<p style="font-size:12px;color:#5E6C84">Alamat aplikasi Anda (buka juga di HP/laptop lain):</p>' +
-    '<input readonly value="' + esc(url) + '" onclick="this.select()" style="width:100%;padding:8px;border:1px solid #ccd;border-radius:6px;font-size:12px"></div>'
-  ).setWidth(460).setHeight(250);
-  SpreadsheetApp.getUi().showModalDialog(html, 'AgendaGuru');
+function menuPasangBuka() {
+  const html = HtmlService.createHtmlOutput(halamanPemasangan_('dialog')).setWidth(600).setHeight(620);
+  SpreadsheetApp.getUi().showModalDialog(html, 'Cek Pemasangan AgendaGuru');
 }
 
-function menuCaraAktifkan() {
-  const html = HtmlService.createHtmlOutput(
-    '<div style="font-family:system-ui,sans-serif;color:#172B4D;font-size:14px;line-height:1.6">' +
-    '<p style="margin-top:0">Aplikasi belum diaktifkan. Lakukan sekali saja:</p><ol style="padding-left:18px">' +
-    '<li>Klik menu <b>Ekstensi → Apps Script</b>.</li>' +
-    '<li>Klik tombol biru <b>Terapkan → Deployment baru</b>.</li>' +
-    '<li>Klik ⚙ di samping "Pilih jenis", pilih <b>Aplikasi web</b>.</li>' +
-    '<li>Jalankan sebagai: <b>Saya</b>. Yang memiliki akses: <b>Siapa saja</b>. Klik <b>Terapkan</b>.</li>' +
-    '<li>Izinkan akses (jika muncul peringatan: <b>Lanjutan → Buka (tidak aman) → Izinkan</b>).</li>' +
-    '<li>Kembali ke Spreadsheet ini, klik <b>AgendaGuru → Buka Aplikasi</b>.</li></ol>' +
-    '<p style="font-size:12px;color:#5E6C84">Panduan lengkap: <a href="' + GUIDE_URL + '" target="_blank">' + GUIDE_URL + '</a></p></div>'
-  ).setWidth(480).setHeight(380);
-  SpreadsheetApp.getUi().showModalDialog(html, 'Cara Mengaktifkan AgendaGuru');
+/**
+ * Alamat /exec aplikasi. PENTING: ScriptApp.getService().getUrl() bisa mengembalikan alamat
+ * deployment yang SALAH (terbukti 28-11-2026: alamatnya berbeda dari URL "Penerapan berhasil" dan
+ * membalas 404). Karena itu alamat yang dipercaya hanya APP_URL_OK, yang disimpan setelah lolos uji
+ * (scriptId cocok). getUrl() hanya dipakai sebagai tebakan yang masih harus diuji.
+ */
+function alamatAplikasi_() {
+  const pasti = PropertiesService.getScriptProperties().getProperty('APP_URL_OK') || '';
+  if (pasti) return { url: pasti, pasti: true };
+  let tebak = '';
+  try { const u = ScriptApp.getService().getUrl() || ''; if (/\/exec$/.test(u)) tebak = u; } catch (e) { }
+  return { url: tebak, pasti: false };
+}
+/**
+ * Menguji alamat Aplikasi Web dari server Google tanpa login, persis seperti perangkat lain
+ * membuka aplikasi. Hanya menerima alamat script.google.com/.../exec.
+ */
+function ujiAlamatAplikasi(u) {
+  u = String(u || '').trim().replace(/\?.*$/, '');
+  if (!/^https:\/\/script\.google\.com\/(a\/macros\/[^\/]+|macros)\/s\/[A-Za-z0-9_-]+\/exec$/.test(u)) return { ok: false, pesan: 'Alamat tidak valid' };
+  try {
+    const r = UrlFetchApp.fetch(u, {
+      method: 'post', contentType: 'text/plain;charset=utf-8', muteHttpExceptions: true, followRedirects: true,
+      payload: JSON.stringify({ fn: 'getServerInfo', args: [] })
+    });
+    const kode = r.getResponseCode(), teks = r.getContentText();
+    let j = null;
+    try { j = JSON.parse(teks); } catch (e) { }
+    if (j && j.ok) return { ok: true, info: j.result || {} };
+    if (j && !j.ok) return { ok: false, pesan: String(j.error || 'error') };
+    const minta = /accounts\.google\.com|ServiceLogin|signin/i.test(teks) ? ' — Google meminta login (akses bukan "Siapa saja")' : '';
+    return { ok: false, pesan: 'HTTP ' + kode + minta };
+  } catch (e) {
+    return { ok: false, pesan: String((e && e.message) || e) };
+  }
+}
+
+/**
+ * Menyimpan alamat aplikasi HANYA jika alamat itu benar-benar membuka Apps Script milik
+ * Spreadsheet ini (diuji dari server, scriptId harus sama). Dipakai panel dan aplikasi.
+ */
+function simpanAlamatAplikasi(u) {
+  u = String(u || '').trim().replace(/\?.*$/, '');
+  const p = PropertiesService.getScriptProperties();
+  if (p.getProperty('APP_URL_OK') === u) return true;
+  const r = ujiAlamatAplikasi(u);
+  if (!r.ok || String((r.info || {}).scriptId || '') !== ScriptApp.getScriptId()) return false;
+  p.setProperty('APP_URL_OK', u);
+  return true;
+}
+/** Dipanggil aplikasi (lewat doPost / google.script.run) untuk mencatat alamat yang sedang dipakai. */
+function catatAlamatAplikasi(u) {
+  try { return simpanAlamatAplikasi(u); } catch (e) { return false; }
+}
+
+/** Memeriksa izin, deployment, dan akun. Aman: tidak mengubah data. */
+function statusPemasangan_() {
+  const hasil = { izin: [], izinLengkap: true, authUrl: '', url: '', email: '', akunSekolah: false, apiVersion: API_VERSION, scriptId: '' };
+  try { hasil.scriptId = ScriptApp.getScriptId(); } catch (e) { }
+  try {
+    const info = ScriptApp.getAuthorizationInfo(ScriptApp.AuthMode.FULL);
+    hasil.authUrl = info.getAuthorizationUrl() || '';
+    if (info.getAuthorizationStatus() === ScriptApp.AuthorizationStatus.REQUIRED) hasil.izinLengkap = false;
+  } catch (e) { }
+  const uji = (nama, guna, fn) => {
+    try { fn(); hasil.izin.push({ nama: nama, guna: guna, ok: true }); }
+    catch (e) { hasil.izinLengkap = false; hasil.izin.push({ nama: nama, guna: guna, ok: false, pesan: String((e && e.message) || e) }); }
+  };
+  uji('Google Spreadsheet', 'menyimpan semua data', () => SpreadsheetApp.getActiveSpreadsheet().getId());
+  uji('Koneksi internet', 'memuat aplikasi & memeriksa kode lisensi', () => UrlFetchApp.fetch(FRONTEND_URL + 'version.txt', { muteHttpExceptions: true }));
+  uji('Kirim email', 'kode lupa password', () => MailApp.getRemainingDailyQuota());
+  uji('Google Drive', 'menyimpan foto/bukti jurnal', () => DriveApp.getRootFolder().getId());
+  uji('Google Kalender', 'sinkron jadwal', () => CalendarApp.getDefaultCalendar().getId());
+  try { hasil.email = Session.getEffectiveUser().getEmail() || ''; } catch (e) { }
+  hasil.akunSekolah = !!hasil.email && !/@(gmail|googlemail)\.com$/i.test(hasil.email);
+  const al = alamatAplikasi_();
+  hasil.url = al.url; hasil.urlPasti = al.pasti;
+  return hasil;
+}
+
+/** HTML panel pemasangan. mode: 'dialog' (menu Spreadsheet) atau 'web' (alamat ?halaman=cek). */
+function halamanPemasangan_(mode) {
+  const st = statusPemasangan_();
+  // Halaman ?halaman=cek bisa dibuka siapa pun yang tahu alamatnya: jangan tampilkan email lengkap pemilik.
+  if (mode === 'web' && st.email) st.email = st.email.replace(/^[^@]+/, '•••');
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const ok = b => b ? '✅' : '❌';
+  const waUrl = 'https://wa.me/' + SUPPORT_WA + '?text=' + encodeURIComponent('Halo, saya butuh bantuan memasang AgendaGuru.\nEmail Google: ' + st.email);
+  const ulang = mode === 'dialog'
+    ? '<button class="btn2" onclick="this.disabled=true;this.textContent=\'Memeriksa...\';google.script.run.menuPasangBuka()">🔄 Periksa lagi</button>'
+    : '<button class="btn2" onclick="location.reload()">🔄 Periksa lagi</button>';
+
+  // Langkah 1 — izin Google
+  const izinGagal = st.izin.filter(x => !x.ok);
+  let l1 = '<div class="step"><div class="h">' + ok(st.izinLengkap) + ' Langkah 1 — Izin Google</div>';
+  if (st.izinLengkap) {
+    l1 += '<p>Semua izin sudah diberikan.</p>';
+  } else {
+    l1 += '<p>Ada izin yang <b>belum diberikan</b>' + (izinGagal.length ? ': ' + izinGagal.map(x => '<b>' + esc(x.nama) + '</b> (' + esc(x.guna) + ')').join(', ') : '') + '.</p>' +
+      '<ol><li>Klik tombol <b>Berikan izin lengkap</b>, pilih akun Google Anda.</li>' +
+      '<li>Jika muncul "Google belum memverifikasi aplikasi ini": klik <b>Lanjutan</b> → <b>Buka … (tidak aman)</b>.</li>' +
+      '<li><b>Centang SEMUA kotak</b> (atau klik <b>Pilih semua</b>), lalu <b>Lanjutkan</b>.</li>' +
+      '<li>Tutup tab izin, kembali ke sini, klik <b>Periksa lagi</b>.</li></ol>' +
+      (st.authUrl ? '<a class="btn" href="' + esc(st.authUrl) + '" target="_blank" rel="noopener">🔑 Berikan izin lengkap ↗</a>' : '') + ulang +
+      '<p class="muted">Peringatan "belum diverifikasi" wajar karena aplikasi berjalan di akun Anda sendiri. Aplikasi hanya memakai Spreadsheet ini, folder foto bukti di Drive, kalender (jika sinkron dipakai), email kode lupa password, dan server lisensi.</p>';
+  }
+  l1 += '</div>';
+
+  // Langkah 2 — Aplikasi Web. Alamat /exec tidak selalu terbaca dari menu, jadi guru bisa menempelnya.
+  let l2 = '<div class="step"><div class="h"><span id="l2-ikon">' + (st.urlPasti ? '✅' : st.url ? '⏳' : '❓') + '</span> Langkah 2 — Alamat Aplikasi Web</div>';
+  if (st.urlPasti) {
+    l2 += '<p>Alamat aplikasi sudah tercatat dan terbukti benar.</p>';
+  } else if (st.url) {
+    l2 += '<p id="l2-isi">Mencoba alamat yang terdeteksi otomatis… Jika gagal, Anda cukup menempel URL dari jendela "Penerapan berhasil".</p>';
+  } else {
+    l2 += '<p><b>Belum deploy?</b> Lakukan sekali saja:</p><ol>' +
+      '<li>Klik menu <b>Ekstensi → Apps Script</b>.</li>' +
+      '<li>Klik tombol biru <b>Terapkan → Deployment baru</b> (kanan atas).</li>' +
+      '<li>Klik ⚙ di samping "Pilih jenis" → <b>Aplikasi web</b>.</li>' +
+      '<li>Isi <b>Jalankan sebagai: Saya</b> dan <b>Yang memiliki akses: Siapa saja</b> (bukan "…yang memiliki Akun Google"), lalu <b>Terapkan</b>. Jika diminta izin, centang semua kotak.</li>' +
+      '<li>Di jendela "Penerapan berhasil", pada bagian <b>Aplikasi web</b>, klik <b>Salin</b> untuk menyalin URL (berakhiran <code>/exec</code>).</li></ol>' +
+      '<p><b>Sudah deploy?</b> Tempel URL Aplikasi web di sini untuk diuji. (Lupa URL-nya? Apps Script → <b>Terapkan → Kelola deployment</b> → salin URL Aplikasi web.)</p>' +
+      '<input id="tempel-url" placeholder="https://script.google.com/macros/s/.../exec">' +
+      '<button class="btn" onclick="ujiTempel()">Uji alamat ini</button><div id="tempel-msg" class="muted"></div>';
+  }
+  l2 += '</div>';
+
+  // Langkah 3 — uji koneksi dari browser, persis seperti aplikasi menghubungi server
+  const l3 = '<div class="step"><div class="h"><span id="l3-ikon">' + (st.url ? '⏳' : '⬜') + '</span> Langkah 3 — Uji koneksi aplikasi</div>' +
+    '<div id="l3-isi"><p>' + (st.url ? 'Menguji…' : 'Menunggu alamat Aplikasi Web (langkah 2).') + '</p></div></div>';
+
+  const akun = st.akunSekolah
+    ? '<div class="warn">⚠️ Anda memakai akun <b>' + esc(st.email) + '</b>, bukan Gmail pribadi. Akun sekolah/belajar.id sering dibatasi admin sehingga pilihan "Siapa saja" tidak tersedia atau aplikasi diblokir. Jika langkah 2–3 gagal, pasang ulang memakai <b>akun Gmail pribadi</b>.</div>'
+    : '';
+
+  const selesai = '<div class="done" id="selesai" style="display:none"><div class="h">🎉 Semua siap!</div>' +
+    '<p>Klik tombol di bawah. Pertama kali: <b>daftar akun</b> memakai <b>Kode Lisensi</b> dari penjual. Berikutnya cukup masuk.</p>' +
+    '<a class="btnbig" id="buka-app" href="#" target="_blank" rel="noopener">Buka AgendaGuru ↗</a>' +
+    '<p class="muted" style="margin-top:10px">Alamat aplikasi Anda (bookmark, buka juga di HP):</p><input readonly id="alamat-app" onclick="this.select()"></div>';
+
+  const css = '<style>body{font-family:system-ui,-apple-system,sans-serif;color:#172B4D;font-size:14px;line-height:1.55;' + (mode === 'web' ? 'max-width:620px;margin:0 auto;padding:24px 16px' : 'margin:0;padding:4px 6px') + '}' +
+    '.step{border:1px solid #DFE3EA;border-radius:12px;padding:12px 14px;margin:0 0 10px}.h{font-weight:800;margin-bottom:4px}' +
+    '.step p{margin:4px 0}.step ol{margin:6px 0;padding-left:20px}.muted{color:#5E6C84;font-size:12px}' +
+    '.btn,.btn2,.btnbig{display:inline-block;border:0;border-radius:10px;padding:9px 16px;font-weight:700;text-decoration:none;cursor:pointer;font-size:14px;margin:6px 6px 0 0;font-family:inherit}' +
+    '.btn{background:#159A9C;color:#fff}.btn2{background:#EEF1F5;color:#172B4D}.btnbig{background:#159A9C;color:#fff;font-size:16px;padding:12px 22px}' +
+    '.warn{background:#FFF7E6;border:1px solid #F5D9A8;border-radius:12px;padding:10px 14px;margin:0 0 10px}' +
+    '.done{background:#E6F6F6;border:1px solid #B6E3E4;border-radius:12px;padding:14px;margin:0 0 10px}' +
+    'input{width:100%;padding:8px;border:1px solid #ccd;border-radius:8px;font-size:12px;box-sizing:border-box;margin-top:6px}code{background:#F1F3F6;padding:1px 5px;border-radius:5px}</style>';
+
+  const langkahDeploy = '<ol><li>Ekstensi → Apps Script → <b>Terapkan → Kelola deployment</b>.</li>' +
+    '<li>Klik ✏️ <b>Edit</b>. Pastikan <b>Jalankan sebagai: Saya</b> dan <b>Yang memiliki akses: Siapa saja</b>.</li>' +
+    '<li>Pada <b>Versi</b> pilih <b>Versi baru</b>, lalu <b>Terapkan</b>. Jika diminta izin, centang semua kotak.</li>' +
+    '<li>Kembali ke sini, klik <b>Periksa lagi</b>.</li></ol>';
+  const kotakTempel = '<div style="background:#F6F8FB;border-radius:10px;padding:10px 12px;margin:8px 0">' +
+    '<b>Tempel URL Aplikasi web yang benar</b><br><span class="muted">Ambil dari jendela "Penerapan berhasil", atau Apps Script → <b>Terapkan → Kelola deployment</b> → salin URL <b>Aplikasi web</b>. ' +
+    'Alamat yang terdeteksi otomatis oleh Google kadang salah.</span>' +
+    '<input id="tempel-url" placeholder="https://script.google.com/macros/s/.../exec">' +
+    '<button class="btn" onclick="ujiTempel()">Uji alamat ini</button><div id="tempel-msg" class="muted"></div></div>';
+  const script = '<script>(function(){' +
+    'var URL_APP=' + JSON.stringify(st.url) + ',PASTI=' + !!st.urlPasti + ',VERSI=' + Number(st.apiVersion) + ',SID=' + JSON.stringify(st.scriptId) + ',DEPLOY=' + JSON.stringify(langkahDeploy) + ',ULANG=' + JSON.stringify('<p>' + ulang + '</p>') + ',TEMPEL=' + JSON.stringify(kotakTempel) + ';' +
+    'var ikon=document.getElementById("l3-ikon"),isi=document.getElementById("l3-isi");' +
+    // Saat gagal, selalu sediakan kotak untuk menempel URL yang benar dari jendela "Penerapan berhasil".
+    'function gagal(h){ikon.textContent="❌";var l2=document.getElementById("l2-ikon");if(l2&&!PASTI)l2.textContent="❓";' +
+    'isi.innerHTML=h+(document.getElementById("tempel-url")?"":TEMPEL)+ULANG;}' +
+    'function bersih(s){return String(s).replace(/[<>&]/g,"");}' +
+    'function uji(url,simpan){ikon.textContent="⏳";isi.innerHTML="<p>Menguji…</p>";' +
+    // Diuji dari server Google (UrlFetch, tanpa login) — sama seperti HP/laptop lain membuka aplikasi.
+    // Uji langsung dari dialog Spreadsheet tidak andal (sandbox dialog bisa membalas 404 walau aplikasi normal).
+    'return new Promise(function(ok,no){google.script.run.withSuccessHandler(ok).withFailureHandler(no).ujiAlamatAplikasi(url);})' +
+    '.then(function(h){if(!h||!h.ok)throw new Error((h&&h.pesan)||"gagal");var i=h.info||{};' +
+    'if(i.scriptId&&SID&&i.scriptId!==SID)return gagal("<p>Alamat ini milik Spreadsheet lain. Salin URL dari Apps Script Spreadsheet <b>ini</b>.</p>");' +
+    'if(Number(i.apiVersion||0)<VERSI)return gagal("<p>Aplikasi Web masih memakai <b>versi Code.gs lama</b>. Perbarui deployment:</p>"+DEPLOY);' +
+    'ikon.textContent="✅";isi.innerHTML="<p>Aplikasi bisa dibuka dari HP maupun laptop.</p>";' +
+    'if(simpan||!PASTI){try{google.script.run.simpanAlamatAplikasi(url);}catch(e){}}' +
+    'var l2=document.getElementById("l2-ikon");if(l2)l2.textContent="✅";var l2i=document.getElementById("l2-isi");if(l2i)l2i.textContent="Alamat aplikasi terbukti benar dan sudah dicatat.";' +
+    'document.getElementById("buka-app").href=url;document.getElementById("alamat-app").value=url;' +
+    'var s=document.getElementById("selesai");s.style.display="block";s.scrollIntoView();})' +
+    '.catch(function(e){var m=String(e&&e.message||e);' +
+    'if(/permission|izin|otorisasi|Authorization/i.test(m))gagal("<p>Aplikasi Web aktif, tetapi <b>izin Google belum lengkap</b>. Selesaikan Langkah 1, lalu perbarui deployment:</p>"+DEPLOY+"<p class=\\"muted\\">Pesan teknis: "+bersih(m)+"<br>Alamat diuji: "+bersih(url)+"</p>");' +
+    'else gagal("<p>Aplikasi Web <b>belum bisa diakses dari internet</b>. Hampir selalu karena pengaturan <b>Yang memiliki akses</b> bukan <b>Siapa saja</b>, atau izin deployment belum diberikan. Perbaiki:</p>"+DEPLOY+"<p class=\\"muted\\">Pesan teknis: "+bersih(m)+"<br>Alamat diuji: "+bersih(url)+"</p>");});}' +
+    'window.ujiTempel=function(){var el=document.getElementById("tempel-url"),msg=document.getElementById("tempel-msg");' +
+    'var u=String(el.value||"").trim().replace(/[?#].*$/,"");' +
+    'if(!/^https:\\/\\/script\\.google\\.com\\/(a\\/macros\\/[^\\/]+|macros)\\/s\\/[A-Za-z0-9_-]+\\/exec$/.test(u)){msg.style.color="#C44747";msg.textContent="Alamat harus berawalan https://script.google.com/ dan berakhiran /exec (bukan /dev).";return;}' +
+    'msg.textContent="";uji(u,true);};' +
+    'if(URL_APP)uji(URL_APP,false);' +
+    '})();</script>';
+
+  const bantuan = '<p class="muted">Masih gagal? Kirim tangkapan layar halaman ini ke penjual: <a href="' + esc(waUrl) + '" target="_blank" rel="noopener">WhatsApp bantuan</a> · <a href="' + esc(GUIDE_URL) + '" target="_blank" rel="noopener">Panduan lengkap</a></p>';
+  const judul = mode === 'web' ? '<h2 style="margin:0 0 12px">Cek Pemasangan AgendaGuru</h2>' : '';
+  return '<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' + css + '</head><body>' +
+    judul + akun + selesai + l1 + l2 + l3 + bantuan + script + '</body></html>';
 }
 
 /**
@@ -100,8 +281,8 @@ function bersihkanTemplate() {
   keep.setName('Petunjuk');
   keep.getRange(1, 1, 4, 1).setValues([
     ['AgendaGuru — salinan Anda sendiri'],
-    ['1. Klik menu AgendaGuru → Cara Mengaktifkan Aplikasi (muncul beberapa detik setelah Spreadsheet dibuka).'],
-    ['2. Setelah aktif, buka aplikasi lewat menu AgendaGuru → Buka Aplikasi.'],
+    ['1. Ikuti panduan pemasangan: Ekstensi → Apps Script → Terapkan → Deployment baru → Aplikasi web (Saya / Siapa saja), centang semua izin.'],
+    ['2. Di jendela Penerapan berhasil, salin URL Aplikasi web (/exec) lalu klik link-nya untuk membuka aplikasi. Jika gagal: menu AgendaGuru → Cek Pemasangan & Alamat Aplikasi.'],
     ['Data kelas, siswa, dan nilai akan tersimpan otomatis di Spreadsheet ini.']
   ]);
   keep.getRange(1, 1).setFontWeight('bold').setFontSize(14);
@@ -149,6 +330,11 @@ function doGet(e) {
   guardCopiedProject_();
   // Link /exec langsung membuka aplikasi. Tambahkan ?halaman=info untuk halaman pembuka lama.
   const minta = (e && e.parameter && e.parameter.halaman) || '';
+  if (minta === 'cek') {
+    return HtmlService.createHtmlOutput(halamanPemasangan_('web'))
+      .setTitle('Cek Pemasangan AgendaGuru')
+      .addMetaTag('viewport', 'width=device-width, initial-scale=1');
+  }
   if (minta !== 'info' && FRONTEND_URL.indexOf('USERNAME') === -1) {
     const app = loadFrontendHtml_();
     if (app) {
@@ -157,7 +343,8 @@ function doGet(e) {
         .addMetaTag('viewport', 'width=device-width, initial-scale=1');
     }
   }
-  const apiUrl = ScriptApp.getService().getUrl();
+  // Halaman cadangan (bila tampilan aplikasi gagal dimuat): pakai alamat yang terbukti benar bila ada
+  const apiUrl = alamatAplikasi_().url || ScriptApp.getService().getUrl();
   const configured = FRONTEND_URL.indexOf('USERNAME') === -1;
   const target = FRONTEND_URL + (FRONTEND_URL.indexOf('?') >= 0 ? '&' : '?') + 'api=' + encodeURIComponent(apiUrl);
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -213,7 +400,8 @@ function doPost(e) {
     saveAllData: saveAllData,
     uploadFileToDrive: uploadFileToDrive,
     syncToCalendar: syncToCalendar,
-    activateLicense: activateLicense
+    activateLicense: activateLicense,
+    catatAlamatAplikasi: catatAlamatAplikasi
   };
   let out;
   try {
@@ -230,9 +418,11 @@ function doPost(e) {
 }
 
 function getServerInfo() {
-  let url = '';
-  try { url = ScriptApp.getService().getUrl() || ''; } catch (e) { }
-  return { app: 'AgendaGuru', apiVersion: API_VERSION, registered: isRegistered_(), scriptId: ScriptApp.getScriptId(), url: url };
+  // Hanya alamat yang sudah terbukti benar yang dikirim (lihat alamatAplikasi_): alamat dari
+  // getService().getUrl() bisa salah dan membuat aplikasi terpasang gagal terhubung.
+  let al = { url: '', pasti: false };
+  try { al = alamatAplikasi_(); } catch (e) { }
+  return { app: 'AgendaGuru', apiVersion: API_VERSION, registered: isRegistered_(), scriptId: ScriptApp.getScriptId(), url: al.pasti ? al.url : '', urlPasti: al.pasti };
 }
 
 /* =====================================================================
@@ -609,10 +799,11 @@ function menuAturUlangPassword() {
  * kemudian Izinkan). Aman: tidak mengubah data, hanya mengaktifkan izin kirim email kode lupa password.
  */
 function izinkanAkses() {
-  const sisa = MailApp.getRemainingDailyQuota();
-  const pemilik = Session.getEffectiveUser().getEmail();
   Session.getActiveUser().getEmail();
-  console.log('Izin aktif untuk ' + pemilik + '. Sisa kuota email hari ini: ' + sisa + '. Sekarang buat versi deployment baru.');
+  const st = statusPemasangan_();
+  st.izin.forEach(x => console.log((x.ok ? 'OK    ' : 'GAGAL ') + x.nama + (x.ok ? '' : ' — ' + x.pesan)));
+  if (st.izinLengkap) console.log('Semua izin aktif untuk ' + st.email + '. Sekarang buat versi deployment baru (Terapkan → Kelola deployment → Edit → Versi baru).');
+  else console.log('Masih ada izin yang belum diberikan. Jalankan lagi dan centang SEMUA kotak izin, atau buka Spreadsheet → menu AgendaGuru → Cek Pemasangan & Alamat Aplikasi.');
 }
 
 /**
