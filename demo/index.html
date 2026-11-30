@@ -1287,6 +1287,84 @@
         .ag-split { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
         .ag-split-main { flex: 999 1 520px; min-width: 0; }
         .ag-split-side { flex: 1 1 260px; min-width: 0; }
+
+        /* ===== Bank Soal ===== */
+        .bs-navbaru { font-size: .62rem; font-weight: 800; background: #D6A84F; color: #172B4D; border-radius: 999px; padding: 1px 7px; margin-left: 4px; vertical-align: middle; }
+        .bs-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+        .bs-filters .ag-field .form-select, .bs-filters .ag-field .form-control { min-width: 0; }
+        .bs-stats { display: flex; flex-wrap: wrap; gap: 6px; }
+        .bs-pill { display: inline-flex; align-items: center; gap: 4px; font-size: .78rem; font-weight: 700; border-radius: 999px; padding: 4px 10px; background: #EAF1FA; color: #1E4A7A; }
+        .bs-pill.mudah, .bs-lv.mudah { background: #E8F5EE; color: #176B47; }
+        .bs-pill.sedang, .bs-lv.sedang { background: #FFF5DF; color: #8A5A12; }
+        .bs-pill.sulit, .bs-lv.sulit { background: #FDECEC; color: #A33A3A; }
+        .bs-sep { width: 1px; background: #CBD5E1; margin: 0 4px; }
+        .bs-list { display: flex; flex-direction: column; }
+        .bs-item { display: flex; gap: 12px; align-items: flex-start; padding: 12px 14px; border-top: 1px solid #EDF1F5; }
+        .bs-item:first-child { border-top: 0; }
+        .bs-item-no { width: 26px; flex: 0 0 26px; color: #64748B; font-weight: 700; font-size: .85rem; padding-top: 1px; }
+        .bs-item-main { flex: 1; min-width: 0; }
+        .bs-item-q { font-weight: 600; color: #1F2937; font-size: .92rem; line-height: 1.45; word-wrap: break-word; }
+        .bs-item-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; font-size: .74rem; font-weight: 700; align-items: center; }
+        .bs-tag { border-radius: 6px; padding: 2px 7px; background: #EEF2F7; color: #172B4D; }
+        .bs-tag.jenis { background: #EAF1FA; color: #1E4A7A; }
+        .bs-tag.contoh { background: #F1F5F9; color: #475569; }
+        .bs-tag.pakai { background: #FFF5DF; color: #6B470E; }
+        .bs-lv { border-radius: 6px; padding: 2px 7px; }
+        .bs-item-kunci { font-size: .8rem; color: #5B6578; margin-top: 4px; }
+        .bs-item-act { display: flex; gap: 6px; flex: 0 0 auto; }
+        .bs-item-act .ag-iconbtn { width: 38px; height: 38px; flex-basis: 38px; }
+        .bs-segs { display: flex; flex-wrap: wrap; gap: 6px; }
+        .bs-seg { border: 1px solid #CBD5E1; background: #FFFFFF; color: #334155; font-weight: 600; font-size: .86rem; border-radius: 999px; padding: 0 14px; min-height: 40px; }
+        .bs-seg.on { background: var(--navy-deep); border-color: var(--navy-deep); color: #FFFFFF; font-weight: 700; }
+        .bs-seg.lv.on.mudah { background: #E8F5EE; color: #176B47; border: 2px solid #21865B; }
+        .bs-seg.lv.on.sedang { background: #FFF5DF; color: #8A5A12; border: 2px solid #B7791F; }
+        .bs-seg.lv.on.sulit { background: #FDECEC; color: #A33A3A; border: 2px solid #C44747; }
+        .bs-opsi { display: flex; align-items: center; gap: 10px; border: 1px solid #E2E8F0; border-radius: 10px; padding: 4px 8px; }
+        .bs-opsi.kunci { border: 2px solid #0E7778; background: #E5F6F5; padding: 3px 7px; }
+        .bs-opsi input[type=text] { flex: 1; min-width: 0; border: 0; background: transparent; min-height: 36px; font-size: .92rem; outline: none; }
+        .bs-opsi .bs-huruf { width: 36px; height: 36px; flex: 0 0 36px; border-radius: 50%; border: 1px solid #CBD5E1; background: #FFFFFF; font-weight: 800; color: #172B4D; }
+        .bs-opsi.kunci .bs-huruf { background: #0E7778; border-color: #0E7778; color: #FFFFFF; }
+        .bs-opsi .bs-kuncilbl { font-size: .7rem; font-weight: 800; color: #0E7778; }
+        .bs-label { font-size: .75rem; font-weight: 700; color: #4A5468; margin-bottom: 6px; display: block; }
+        .bs-sub { font-weight: 500; color: #64748B; }
+        .bs-prev { background: #FFFFFF; border: 1px solid #E2E8F0; border-radius: 10px; padding: 10px 12px; display: flex; gap: 10px; align-items: flex-start; }
+        .bs-prev.masalah { background: #FFF5DF; border-color: #E9C987; }
+        .bs-prev input { width: 20px; height: 20px; margin-top: 2px; accent-color: #0E7778; flex: 0 0 20px; }
+        .bs-prevlist { display: flex; flex-direction: column; gap: 8px; max-height: 52vh; overflow: auto; padding-right: 2px; }
+        .ag-field .bs-tempel-ta { font-family: ui-monospace, Consolas, monospace; font-size: .82rem; line-height: 1.6; min-height: 320px; }
+        .bs-paket-card { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 14px 16px; border-top: 1px solid #EDF1F5; }
+        .bs-paket-card:first-child { border-top: 0; }
+        .bs-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; font-size: .8rem; font-weight: 700; }
+        .bs-steps li { border-radius: 999px; padding: 7px 14px; background: #FFFFFF; color: #64748B; border: 1px solid #E2E8F0; }
+        .bs-steps li.on { background: var(--navy-deep); color: #FFFFFF; border-color: var(--navy-deep); }
+        .bs-steps li.done { background: #E8F5EE; color: #176B47; border-color: #E8F5EE; }
+        .bs-jeniscards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+        .bs-jeniscard { text-align: left; background: #FFFFFF; border: 1px solid #CBD5E1; border-radius: 12px; padding: 13px 14px; display: flex; flex-direction: column; gap: 3px; }
+        .bs-jeniscard b { color: #172B4D; font-size: .95rem; }
+        .bs-jeniscard span { color: #64748B; font-size: .78rem; line-height: 1.4; }
+        .bs-jeniscard.on { background: #E5F6F5; border: 2px solid #0E7778; padding: 12px 13px; }
+        .bs-jeniscard.on span { color: #334155; }
+        .bs-tprow { display: flex; align-items: center; gap: 12px; border: 1px solid #E2E8F0; border-radius: 10px; padding: 10px 12px; font-size: .88rem; margin: 0; cursor: pointer; }
+        .bs-tprow input { width: 20px; height: 20px; accent-color: #0E7778; flex: 0 0 20px; }
+        .bs-tprow.redup { border-style: dashed; color: #64748B; }
+        .bs-tpcount { font-size: .75rem; color: #475569; font-weight: 600; white-space: nowrap; }
+        .bs-komp { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; }
+        .bs-komp input { font-weight: 700; }
+        .bs-bar { display: flex; height: 12px; border-radius: 999px; overflow: hidden; background: #EEF2F7; }
+        .bs-bar > div { height: 12px; }
+        .bs-warn { background: #FFF5DF; border: 1px solid #E9C987; border-radius: 10px; padding: 10px 12px; font-size: .82rem; color: #6B470E; line-height: 1.5; }
+        .bs-sect-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 16px; background: #EEF2F7; border-top: 1px solid #E2E8F0; }
+        .bs-sect-head:first-child { border-top: 0; border-radius: 14px 14px 0 0; }
+        .bs-sect-head h6 { margin: 0; font-weight: 800; color: #172B4D; font-size: .92rem; }
+        .bs-tpbar { display: flex; align-items: center; gap: 8px; font-size: .8rem; }
+        .bs-tpbar > span:first-child { width: 48px; font-weight: 700; }
+        .bs-tpbar .bs-bar { flex: 1; height: 10px; }
+        .bs-tpbar .bs-bar > div { background: #315E91; height: 10px; }
+        @media (max-width: 575.98px) {
+            .bs-item { flex-wrap: wrap; }
+            .bs-item-act { width: 100%; justify-content: flex-end; }
+            .bs-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+        }
         .ag-jenis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
         .ag-jenis-btn { min-height: 52px; border-radius: 12px; border: 2px solid #E1E6EE; background: #FFFFFF; color: #5B6578; font-weight: 800; font-size: 0.95rem; }
         .ag-jenis-btn.neg.on { border-color: var(--status-danger); background: #FBE6E6; color: #8F2E2E; }
@@ -1669,6 +1747,8 @@
                             class="bi bi-calendar-check"></i> Absensi Siswa</a></li>
                 <li class="nav-item"><a href="javascript:void(0)" class="nav-link" onclick="switchView('nilai')"><i
                             class="bi bi-award"></i> Data Nilai</a></li>
+                <li class="nav-item"><a href="javascript:void(0)" class="nav-link" onclick="switchView('banksoal')"><i
+                            class="bi bi-ui-checks"></i> Bank Soal <span class="bs-navbaru">Baru</span></a></li>
                 <li class="nav-item"><a href="javascript:void(0)" class="nav-link"
                         onclick="switchView('kokurikuler')"><i class="bi bi-stars"></i> Nilai Kokurikuler</a></li>
                 <li class="nav-item"><a href="javascript:void(0)" class="nav-link"
@@ -2004,6 +2084,50 @@
                     </div>
                 </div>
 
+            </div>
+
+            <div id="view-banksoal" class="view-section">
+                <div class="card-custom mb-3">
+                    <div class="card-body">
+                        <div class="ag-viewhead">
+                            <div><h4 class="ag-viewtitle">Bank Soal</h4><p class="ag-viewsub">Simpan soal per TP, lalu pakai ulang untuk Penilaian Harian, PTS, dan PAS.</p></div>
+                            <div class="ag-viewfilters" id="bs-aksi-daftar">
+                                <button type="button" class="ag-btn" onclick="bsBukaTempel()"><i class="bi bi-clipboard-plus"></i> Tempel banyak soal</button>
+                                <button type="button" class="ag-btn ag-btn-primary" onclick="bsBukaForm()"><i class="bi bi-plus-lg"></i> Tambah soal</button>
+                            </div>
+                            <div class="ag-viewfilters" id="bs-aksi-paket" style="display:none;">
+                                <button type="button" class="ag-btn ag-btn-primary" onclick="bsPaketBaru()"><i class="bi bi-plus-lg"></i> Buat paket soal</button>
+                            </div>
+                        </div>
+                        <div class="ag-tabs mb-0" role="tablist">
+                            <button type="button" role="tab" class="ag-tab active" id="bs-tab-daftar" onclick="bsTab('daftar')">Daftar Soal <span class="text-muted" id="bs-tab-daftar-n"></span></button>
+                            <button type="button" role="tab" class="ag-tab" id="bs-tab-paket" onclick="bsTab('paket')">Paket Soal <span class="text-muted" id="bs-tab-paket-n"></span></button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="bs-sub-daftar">
+                    <div class="card-custom mb-3"><div class="card-body">
+                        <div class="bs-filters">
+                            <label class="ag-field">Mata pelajaran<select class="form-select" id="bs-fl-mapel" onchange="bsIsiFilterTP(); bsRenderDaftar()"></select></label>
+                            <label class="ag-field">Kelas<select class="form-select" id="bs-fl-tingkat" onchange="bsRenderDaftar()"></select></label>
+                            <label class="ag-field">Tujuan Pembelajaran<select class="form-select" id="bs-fl-tp" onchange="bsRenderDaftar()"></select></label>
+                            <label class="ag-field">Jenis soal<select class="form-select" id="bs-fl-jenis" onchange="bsRenderDaftar()"></select></label>
+                            <label class="ag-field">Level<select class="form-select" id="bs-fl-level" onchange="bsRenderDaftar()">
+                                <option value="">Semua level</option><option value="mudah">Mudah (C1–C2)</option><option value="sedang">Sedang (C3)</option><option value="sulit">Sulit / HOTS (C4–C6)</option></select></label>
+                            <label class="ag-field">Cari soal<input type="search" class="form-control" id="bs-fl-cari" placeholder="Ketik kata kunci…" oninput="bsRenderDaftar()"></label>
+                        </div>
+                        <div class="bs-stats mt-3" id="bs-stats"></div>
+                    </div></div>
+                    <div class="card-custom"><div class="card-body p-0" id="bs-daftar"></div></div>
+                    <p class="ag-hint mt-2" id="bs-daftar-info"></p>
+                </div>
+
+                <div id="bs-sub-paket" style="display:none;">
+                    <div class="card-custom"><div class="card-body p-0" id="bs-paket-list"></div></div>
+                </div>
+
+                <div id="bs-sub-paketedit" style="display:none;"></div>
             </div>
 
             <div id="view-kokurikuler" class="view-section">
@@ -2887,6 +3011,122 @@
     </div>
 
     <!-- Modal Bank Data CP & TP Kurikulum Merdeka -->
+    <!-- ===== Bank Soal: tambah / edit soal ===== -->
+    <div class="modal fade" id="modalSoal" tabindex="-1" aria-labelledby="bs-form-judul">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div><h5 class="modal-title fw-bold" id="bs-form-judul" style="color: var(--navy-deep);">Tambah soal</h5>
+                        <small class="text-muted">Isi label dulu agar soal mudah disaring saat membuat paket.</small></div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body ag-panel">
+                    <div class="bs-filters">
+                        <label class="ag-field">Mata pelajaran<select class="form-select" id="bs-f-mapel" onchange="bsFormIsiTP()"></select></label>
+                        <label class="ag-field">Kelas<select class="form-select" id="bs-f-tingkat"></select></label>
+                        <label class="ag-field" style="grid-column: 1 / -1;">Tujuan Pembelajaran <span class="bs-sub">(dari daftar TP mapel ini)</span><select class="form-select" id="bs-f-tp"></select></label>
+                    </div>
+                    <div><span class="bs-label">Jenis soal</span><div class="bs-segs" id="bs-f-jenis"></div></div>
+                    <div><span class="bs-label">Level kognitif <span class="bs-sub">· C1–C2 mudah · C3 sedang · C4–C6 sulit (HOTS)</span></span><div class="bs-segs" id="bs-f-level"></div></div>
+                    <div id="bs-f-bacaan-box" style="display:none;">
+                        <label class="ag-field">Teks bacaan <span class="bs-sub">(opsional, tercetak di atas pertanyaan)</span>
+                            <textarea class="form-control" id="bs-f-bacaan" rows="3"></textarea></label>
+                    </div>
+                    <label class="ag-field">Pertanyaan<textarea class="form-control" id="bs-f-tanya" rows="3" placeholder="Tulis pertanyaan di sini"></textarea></label>
+                    <a href="javascript:void(0)" class="small fw-semibold" id="bs-f-bacaan-link" onclick="bsFormBacaan(true)" style="margin-top:-8px">+ Tambah teks bacaan (opsional)</a>
+                    <div id="bs-f-jawab"></div>
+                    <label class="ag-field">Indikator soal <span class="bs-sub">(opsional, untuk kolom kisi-kisi)</span>
+                        <input type="text" class="form-control" id="bs-f-indikator" placeholder="Contoh: Menyebutkan organ tempat pertukaran gas"></label>
+                    <div class="d-flex gap-2 flex-wrap">
+                        <label class="ag-field" style="flex: 999 1 280px;">Pembahasan <span class="bs-sub">(opsional, ikut tercetak di kunci jawaban)</span>
+                            <textarea class="form-control" id="bs-f-bahas" rows="2"></textarea></label>
+                        <label class="ag-field" style="flex: 1 1 100px;">Skor<input type="number" min="0" step="0.5" class="form-control" id="bs-f-skor" value="1"></label>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="ag-btn" data-bs-dismiss="modal">Batal</button>
+                    <button type="button" class="ag-btn" id="bs-f-lagi" onclick="bsSimpanSoal(true)">Simpan &amp; tambah lagi</button>
+                    <button type="button" class="ag-btn ag-btn-primary" onclick="bsSimpanSoal(false)"><i class="bi bi-save"></i> Simpan soal</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== Bank Soal: tempel banyak soal ===== -->
+    <div class="modal fade" id="modalTempelSoal" tabindex="-1" aria-labelledby="bs-tempel-judul">
+        <div class="modal-dialog modal-xl modal-dialog-scrollable modal-fullscreen-md-down">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <div><h5 class="modal-title fw-bold" id="bs-tempel-judul" style="color: var(--navy-deep);">Tempel banyak soal sekaligus</h5>
+                        <small class="text-muted">Salin soal dari Word atau soal lama Anda. Aplikasi memisahkannya menjadi soal-soal.</small></div>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body ag-panel">
+                    <div class="bs-filters">
+                        <label class="ag-field">Mata pelajaran<select class="form-select" id="bs-t-mapel" onchange="bsTempelIsiTP()"></select></label>
+                        <label class="ag-field">Kelas<select class="form-select" id="bs-t-tingkat"></select></label>
+                        <label class="ag-field" style="grid-column: span 2;">TP untuk semua soal ini<select class="form-select" id="bs-t-tp"></select></label>
+                        <label class="ag-field">Level awal<select class="form-select" id="bs-t-level"></select></label>
+                    </div>
+                    <div class="ag-split">
+                        <div class="ag-split-main ag-panel" style="flex-basis: 380px;">
+                            <label class="ag-field">1. Tempel teks soal di sini
+                                <textarea class="form-control bs-tempel-ta" id="bs-t-teks" oninput="bsTempelPratinjau()" placeholder="1. Organ pencernaan yang menghasilkan empedu adalah ...&#10;A. lambung&#10;B. hati&#10;C. pankreas&#10;D. usus besar&#10;Kunci: B&#10;&#10;2. Gerakan meremas makanan di kerongkongan disebut ...&#10;Kunci: gerak peristaltik"></textarea></label>
+                            <details class="small" style="background:#F8FAFC;border:1px solid #E2E8F0;border-radius:10px;padding:10px 12px;">
+                                <summary class="fw-bold" style="color: var(--navy-deep); cursor:pointer;">Aturan format sederhana</summary>
+                                <ul class="mb-0 mt-2 ps-3" style="line-height:1.6;">
+                                    <li>Soal baru diawali nomor dan titik: <code>1.</code> <code>2.</code></li>
+                                    <li>Pilihan jawaban diawali huruf: <code>A.</code> sampai <code>E.</code></li>
+                                    <li>Baris <code>Kunci: B</code> untuk jawaban. Dua huruf atau lebih (<code>Kunci: A, D</code>) menjadi PG Kompleks.</li>
+                                    <li>Tanpa pilihan = isian. Tambahkan <code>(B/S)</code> di pertanyaan untuk benar/salah.</li>
+                                    <li><code>Rubrik:</code> atau <code>Pedoman:</code> menjadi soal uraian. <code>Pembahasan:</code> opsional.</li>
+                                    <li>Level per soal bisa ditulis di pertanyaan, misalnya <code>[C4]</code>.</li>
+                                </ul>
+                            </details>
+                        </div>
+                        <div class="ag-split-side ag-panel" style="flex-basis: 380px;">
+                            <div class="d-flex justify-content-between align-items-center gap-2 flex-wrap">
+                                <span class="bs-label mb-0">2. Periksa hasil</span><span id="bs-t-ringkas"></span>
+                            </div>
+                            <div class="bs-prevlist" id="bs-t-hasil"><div class="ag-empty"><i class="bi bi-clipboard"></i>Hasil pemisahan soal muncul di sini.</div></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer justify-content-between">
+                    <span class="small text-muted">Semua soal bisa diedit satu per satu setelah disimpan.</span>
+                    <div class="d-flex gap-2">
+                        <button type="button" class="ag-btn" data-bs-dismiss="modal">Batal</button>
+                        <button type="button" class="ag-btn ag-btn-primary" id="bs-t-simpan" onclick="bsTempelSimpan()" disabled>Simpan ke Bank Soal</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- ===== Bank Soal: ambil soal dari bank ke paket ===== -->
+    <div class="modal fade" id="modalPilihSoal" tabindex="-1" aria-labelledby="bs-pilih-judul">
+        <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h5 class="modal-title fw-bold" id="bs-pilih-judul" style="color: var(--navy-deep);">Ambil soal dari bank</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Tutup"></button>
+                </div>
+                <div class="modal-body ag-panel">
+                    <div class="bs-filters">
+                        <label class="ag-field">Jenis soal<select class="form-select" id="bs-p-jenis" onchange="bsPilihRender()"></select></label>
+                        <label class="ag-field">Cari<input type="search" class="form-control" id="bs-p-cari" oninput="bsPilihRender()" placeholder="Kata kunci…"></label>
+                    </div>
+                    <div class="small text-muted" id="bs-p-info"></div>
+                    <div class="bs-prevlist" id="bs-p-list" style="max-height: none;"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="ag-btn" data-bs-dismiss="modal">Batal</button>
+                    <button type="button" class="ag-btn ag-btn-primary" onclick="bsPilihTambahkan()">Tambahkan ke paket</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="modal fade" id="modalBankTP" tabindex="-1">
         <div class="modal-dialog modal-xl modal-dialog-scrollable">
             <div class="modal-content">
@@ -3330,8 +3570,8 @@
 
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="demo-data.js?v=20261127211922"></script>
-<script src="app.js?v=20261127211922"></script>
+    <script src="demo-data.js?v=20261130072349"></script>
+<script src="app.js?v=20261130072349"></script>
     
 </body>
 

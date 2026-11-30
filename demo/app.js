@@ -351,6 +351,7 @@ window.AGENDA_GURU_LOADED = true;
             if ((conflictPending && !force) || (!force && localChangeSeq === savedChangeSeq)) return done();
             const seq = localChangeSeq;
             db.config._rev = serverRev;
+            tpBankCerminkan();
             const payload = JSON.stringify(db);
             google.script.run
                 .withSuccessHandler(result => {
@@ -690,6 +691,9 @@ window.AGENDA_GURU_LOADED = true;
             if (!db.raporNotes) db.raporNotes = [];
             if (!db.nilaiAkhir) db.nilaiAkhir = []; // hasil Pengolah Nilai
             if (!db.jadwalGuru) db.jadwalGuru = []; // guru pengampu per jadwal (sheet X_jadwalGuru)
+            if (!Array.isArray(db.bankSoal)) db.bankSoal = [];   // Bank Soal (sheet X_bankSoal)
+            if (!Array.isArray(db.paketSoal)) db.paketSoal = []; // Paket Soal (sheet X_paketSoal)
+            if (window.AGENDA_DEMO && !db.config.bsContohDemo) bsIsiContohDemo();
             if (db.config && !db.config.formatRapor) db.config.formatRapor = ((db.students || []).length || (db.grades || []).length) ? 'lama' : 'panduan';
             if (!db.students) db.students = [];
 
@@ -709,9 +713,7 @@ window.AGENDA_GURU_LOADED = true;
                 s.ParentPhone = s.ParentPhone ? String(s.ParentPhone) : '';
             });
 
-            if (!db.tpBank || !Array.isArray(db.tpBank) || db.tpBank.length === 0) {
-                db.tpBank = JSON.parse(JSON.stringify(DEFAULT_TP_BANK));
-            }
+            tpBankNormalisasi();
 
             serverRev = Number(db.config._rev) || 0;
             const migrated = migrateTapelFields() | bersihkanDataContohRapor();
@@ -1448,13 +1450,14 @@ window.AGENDA_GURU_LOADED = true;
         const activeLink = document.querySelector(`.nav-link[onclick*="switchView('${viewId}')"]`);
         if (activeLink) activeLink.classList.add('active');
 
-        let titles = { beranda: "Beranda", profil: "Profil Sekolah & Guru", kelas: "Manajemen Kelas", absensi: "Absensi Siswa", nilai: "Data Nilai", kokurikuler: "Nilai Kokurikuler", ekstrakurikuler: "Nilai Ekstrakurikuler", jurnal: "Jurnal Harian", jadwal: "Jadwal Pelajaran", poin: "Poin Siswa", pengolah: "Pengolah Nilai", rapor: "Cetak Rapor Siswa", rekap: "Rekap Laporan" };
+        let titles = { beranda: "Beranda", profil: "Profil Sekolah & Guru", kelas: "Manajemen Kelas", absensi: "Absensi Siswa", nilai: "Data Nilai", banksoal: "Bank Soal", kokurikuler: "Nilai Kokurikuler", ekstrakurikuler: "Nilai Ekstrakurikuler", jurnal: "Jurnal Harian", jadwal: "Jadwal Pelajaran", poin: "Poin Siswa", pengolah: "Pengolah Nilai", rapor: "Cetak Rapor Siswa", rekap: "Rekap Laporan" };
         document.getElementById('topbar-title').innerText = titles[viewId] || "AgendaGuru";
 
         if (viewId === 'beranda') renderBeranda();
         if (viewId === 'kelas') switchKelasTab('siswa');
         if (viewId === 'absensi') loadAbsensiData();
         if (viewId === 'nilai') loadNilaiData();
+        if (viewId === 'banksoal') renderBankSoal();
         if (viewId === 'kokurikuler') { switchKokuTab('input'); loadKokuHistory(); }
         if (viewId === 'ekstrakurikuler') { loadEkskulData(); switchEkskulTab('input'); }
         if (viewId === 'jurnal') { switchJurnalTab('input'); renderJurnal(); }
@@ -4619,9 +4622,34 @@ window.AGENDA_GURU_LOADED = true;
         'Seni Budaya': "Peserta didik mampu mengeksplorasi unsur visual, garis, bentuk, dan warna dalam karya seni rupa. Peserta didik dapat mengenal dan menyanyikan lagu-lagu wajib nasional serta daerah dengan nada dan tempo yang tepat."
     };
 
+    // Sheet "TPBank" di Code.gs memakai kolom TPID/Subject/GradeLevel/Code/Desc, sedangkan aplikasi
+    // memakai id/subject/gradeLevel/code/desc/semester. Tanpa penyesuaian ini isi TP tersimpan kosong
+    // di Spreadsheet. Sebelum dikirim, kolom versi Sheet diisi (semester ikut di GradeLevel: "Umum|ganjil");
+    // saat dimuat, dikembalikan ke nama kolom aplikasi. Tidak perlu mengubah Code.gs.
+    function tpBankCerminkan() {
+        (db.tpBank || []).forEach(t => {
+            if (!t || typeof t !== 'object') return;
+            t.TPID = t.id || ''; t.Subject = t.subject || ''; t.Code = t.code || ''; t.Desc = t.desc || '';
+            t.GradeLevel = (t.gradeLevel || 'Umum') + '|' + (t.semester || '');
+        });
+    }
+    function tpBankNormalisasi() {
+        const arr = Array.isArray(db.tpBank) ? db.tpBank : [];
+        db.tpBank = arr.map(t => {
+            if (!t || typeof t !== 'object') return null;
+            if (!t.subject && t.Subject) {
+                const gl = String(t.GradeLevel || '').split('|');
+                return { id: String(t.TPID || ('TP-' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6))), subject: String(t.Subject),
+                    gradeLevel: gl[0] || 'Umum', code: String(t.Code || ''), semester: gl[1] || '', desc: String(t.Desc || '') };
+            }
+            return t;
+        }).filter(t => t && t.subject && t.desc);
+        if (db.tpBank.length === 0) db.tpBank = JSON.parse(JSON.stringify(DEFAULT_TP_BANK));
+    }
+
     function ensureTPBank() {
-        if (!db.tpBank || !Array.isArray(db.tpBank) || db.tpBank.length === 0) {
-            db.tpBank = JSON.parse(JSON.stringify(DEFAULT_TP_BANK));
+        if (!db.tpBank || !Array.isArray(db.tpBank) || db.tpBank.length === 0 || db.tpBank.some(t => t && !t.subject && t.Subject)) {
+            tpBankNormalisasi();
         }
         if (!db.config) db.config = {};
         if (!db.config.cpData) db.config.cpData = {};
@@ -10136,4 +10164,1224 @@ gQIDAQAB
         btn.onclick = go;
         input.addEventListener('keydown', e => { if (e.key === 'Enter') go(); });
         input.focus();
+    }
+
+    // =====================================================================
+    // BANK SOAL & PAKET SOAL (Penilaian Harian, PTS, PAS)
+    // Data: db.bankSoal -> sheet "X_bankSoal", db.paketSoal -> sheet "X_paketSoal".
+    // Keduanya koleksi tambahan yang otomatis disimpan Code.gs (tanpa memperbarui Code.gs).
+    // Semua nilai disimpan sebagai teks; daftar (opsi, ID soal, ID TP) sebagai teks JSON.
+    // =====================================================================
+    var BS_JENIS = [
+        { k: 'PG', n: 'Pilihan ganda', s: 'PG', skor: 1, petunjuk: 'Pilihlah jawaban yang paling benar!' },
+        { k: 'PGK', n: 'PG Kompleks', s: 'PG Kompleks', skor: 2, petunjuk: 'Pilihlah semua jawaban yang benar (jawaban benar bisa lebih dari satu)!' },
+        { k: 'BS', n: 'Benar/Salah', s: 'B/S', skor: 1, petunjuk: 'Tulislah B jika pernyataan benar dan S jika pernyataan salah!' },
+        { k: 'ISIAN', n: 'Isian', s: 'Isian', skor: 1, petunjuk: 'Isilah titik-titik berikut dengan jawaban yang tepat!' },
+        { k: 'URAIAN', n: 'Uraian', s: 'Uraian', skor: 4, petunjuk: 'Jawablah pertanyaan berikut dengan jelas dan lengkap!' }
+    ];
+    var BS_LEVEL = [{ k: 'C1', n: 'Mengingat' }, { k: 'C2', n: 'Memahami' }, { k: 'C3', n: 'Menerapkan' }, { k: 'C4', n: 'Menganalisis' }, { k: 'C5', n: 'Mengevaluasi' }, { k: 'C6', n: 'Mencipta' }];
+    var BS_PENILAIAN = {
+        PH: { n: 'Penilaian Harian', judul: 'PENILAIAN HARIAN', ket: 'TP yang baru selesai diajarkan' },
+        PTS: { n: 'PTS', judul: 'PENILAIAN TENGAH SEMESTER', ket: 'TP paruh pertama semester' },
+        PAS: { n: 'PAS', judul: 'PENILAIAN AKHIR SEMESTER', ket: 'Semua TP semester ini' }
+    };
+    var BS_HURUF = ['A', 'B', 'C', 'D', 'E'];
+    var BS_HARI = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+    var BS_MAPEL_KEY = 'agendaGuru_bsMapel';
+    var bsTabAktif = 'daftar', bsEditId = null, bsForm = null, bsPaket = null, bsTempelHasil = [], bsTempelTimer = null;
+
+    function bsJenis(k) { return BS_JENIS.find(j => j.k === k) || BS_JENIS[0]; }
+    function bsGrup(level) { const n = parseInt(String(level || '').replace(/\D/g, ''), 10) || 1; return n <= 2 ? 'mudah' : (n === 3 ? 'sedang' : 'sulit'); }
+    function bsGrupNama(g) { return g === 'mudah' ? 'Mudah' : (g === 'sedang' ? 'Sedang' : 'Sulit'); }
+    function bsArr(v) { if (Array.isArray(v)) return v; try { const a = JSON.parse(v || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+    function bsObj(v) { if (v && typeof v === 'object' && !Array.isArray(v)) return v; try { const o = JSON.parse(v || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
+    function bsSoalList() { if (!Array.isArray(db.bankSoal)) db.bankSoal = []; return db.bankSoal; }
+    function bsPaketList() { if (!Array.isArray(db.paketSoal)) db.paketSoal = []; return db.paketSoal; }
+    function bsId(p) { return p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+    function bsSama(a, b) { return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase(); }
+    function bsCap(s) { s = String(s || ''); return s.charAt(0).toUpperCase() + s.slice(1); }
+    function bsPotong(s, n) { s = String(s || '').replace(/\s+/g, ' ').trim(); return s.length > n ? s.slice(0, n - 1) + '…' : s; }
+    function bsEl(id) { return document.getElementById(id); }
+    function bsVal(id) { const el = bsEl(id); return el ? el.value : ''; }
+    function bsToast(title, icon) {
+        if (typeof Swal === 'undefined') return;
+        Swal.fire({ toast: true, position: 'top-end', timer: 2200, showConfirmButton: false, icon: icon || 'success', title });
+    }
+    function bsModal(id) { const el = bsEl(id); return bootstrap.Modal.getInstance(el) || new bootstrap.Modal(el); }
+    function bsTpMapel(mapel) { ensureTPBank(); return (db.tpBank || []).filter(t => t && t.subject && t.desc && bsSama(t.subject, mapel)); }
+    function bsTpById(id) { return id ? (db.tpBank || []).find(t => t && String(t.id) === String(id)) : null; }
+    function bsTpKode(s) { const t = bsTpById(s.TPID); return t ? (t.code || 'TP') : (s.TPKode || ''); }
+    function bsTpDesc(s) { const t = bsTpById(s.TPID); return t ? (t.desc || '') : (s.TPDesc || ''); }
+    function bsTpSemester(t) { return String((t && t.semester) || '').toLowerCase(); }
+    function bsMapelList() {
+        const set = [];
+        (db.subjects || []).forEach(m => { if (m && !set.some(x => bsSama(x, m))) set.push(String(m)); });
+        bsSoalList().forEach(s => { if (s.Mapel && !set.some(x => bsSama(x, s.Mapel))) set.push(String(s.Mapel)); });
+        return set;
+    }
+    function bsTingkatList() { const a = []; for (let i = 1; i <= 12; i++) a.push('Kelas ' + i); return a; }
+    function bsTingkatTebak() {
+        const c = (db.classes || [])[0]; const nama = String((c && c.ClassName) || '');
+        const m = nama.match(/\d+/);
+        if (m && +m[0] >= 1 && +m[0] <= 12) return 'Kelas ' + (+m[0]);
+        const r = nama.toUpperCase().match(/\b(XII|XI|IX|X|VIII|VII|VI|IV|V|III|II|I)\b/);
+        const ROM = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8, IX: 9, X: 10, XI: 11, XII: 12 };
+        return r ? 'Kelas ' + ROM[r[1]] : '';
+    }
+    function bsTingkatCocok(soalTingkat, target) { return !target || !soalTingkat || bsSama(soalTingkat, target); }
+    function bsOptions(list, val, kosongLabel) {
+        let h = kosongLabel !== undefined ? `<option value="">${escapeHtml(kosongLabel)}</option>` : '';
+        list.forEach(o => {
+            const v = typeof o === 'object' ? o.v : o, l = typeof o === 'object' ? o.l : o;
+            h += `<option value="${escapeHtml(v)}"${String(v) === String(val) ? ' selected' : ''}>${escapeHtml(l)}</option>`;
+        });
+        return h;
+    }
+    function bsTpOptions(mapel, val, kosongLabel) {
+        const list = bsTpMapel(mapel).map(t => ({ v: t.id, l: `${t.code || 'TP'} · ${bsPotong(t.desc, 80)}${bsTpSemester(t) === 'ganjil' || bsTpSemester(t) === 'genap' ? ' (' + bsTpSemester(t) + ')' : ''}` }));
+        return bsOptions(list, val, kosongLabel);
+    }
+    function bsOpsi(s) { return bsArr(s.Opsi).map(x => String(x || '')); }
+    function bsKunciHuruf(s) { return String(s.Kunci || '').split(',').map(x => x.trim().toUpperCase()).filter(x => BS_HURUF.includes(x)); }
+    function bsSkor(s) { const n = parseFloat(String(s.Skor || '').replace(',', '.')); return isNaN(n) ? bsJenis(s.Jenis).skor : n; }
+    function bsLabelPaket(p) {
+        const j = BS_PENILAIAN[p.Jenis] || BS_PENILAIAN.PH;
+        return `${j.n} · ${bsCap(p.Semester)} ${p.TahunPelajaran || ''}`.trim();
+    }
+    function bsPakaiMap(kecualiPaketId) {
+        const m = {};
+        bsPaketList().forEach(p => {
+            if (kecualiPaketId && String(p.PaketID) === String(kecualiPaketId)) return;
+            const lbl = bsLabelPaket(p);
+            bsArr(p.SoalIDs).forEach(id => { (m[id] = m[id] || []); if (!m[id].includes(lbl)) m[id].push(lbl); });
+        });
+        return m;
+    }
+    function bsKunciRingkas(s) {
+        const j = s.Jenis;
+        if (j === 'PG') { const h = bsKunciHuruf(s)[0]; const o = bsOpsi(s)[BS_HURUF.indexOf(h)]; return h ? `Kunci: ${h}${o ? '. ' + bsPotong(o, 60) : ''}` : 'Kunci belum ditandai'; }
+        if (j === 'PGK') { const h = bsKunciHuruf(s); return h.length ? 'Kunci: ' + h.join(', ') : 'Kunci belum ditandai'; }
+        if (j === 'BS') return s.Kunci === 'B' ? 'Kunci: Benar' : (s.Kunci === 'S' ? 'Kunci: Salah' : 'Kunci belum ditandai');
+        if (j === 'ISIAN') return s.Kunci ? 'Kunci: ' + bsPotong(s.Kunci, 80) : 'Kunci belum diisi';
+        return (s.Kunci ? 'Ada pedoman penskoran' : 'Belum ada pedoman penskoran') + ' · skor maks. ' + bsSkor(s);
+    }
+
+    // ---------- Tampilan utama ----------
+    function renderBankSoal() {
+        bsSoalList(); bsPaketList();
+        bsIsiFilter();
+        bsTab(bsTabAktif === 'paketedit' && !bsPaket ? 'paket' : bsTabAktif);
+    }
+    function bsTab(t) {
+        bsTabAktif = t;
+        const daftar = t === 'daftar', paket = t === 'paket', edit = t === 'paketedit';
+        bsEl('bs-sub-daftar').style.display = daftar ? '' : 'none';
+        bsEl('bs-sub-paket').style.display = paket ? '' : 'none';
+        bsEl('bs-sub-paketedit').style.display = edit ? '' : 'none';
+        bsEl('bs-aksi-daftar').style.display = daftar ? '' : 'none';
+        bsEl('bs-aksi-paket').style.display = paket ? '' : 'none';
+        bsEl('bs-tab-daftar').classList.toggle('active', daftar);
+        bsEl('bs-tab-paket').classList.toggle('active', paket || edit);
+        bsEl('bs-tab-daftar').setAttribute('aria-selected', daftar ? 'true' : 'false');
+        bsEl('bs-tab-paket').setAttribute('aria-selected', (paket || edit) ? 'true' : 'false');
+        bsEl('bs-tab-daftar-n').textContent = bsSoalList().length ? String(bsSoalList().length) : '';
+        bsEl('bs-tab-paket-n').textContent = bsPaketList().length ? String(bsPaketList().length) : '';
+        if (daftar) bsRenderDaftar();
+        if (paket) bsRenderPaketList();
+        if (edit) bsRenderPaket();
+    }
+    function bsIsiFilter() {
+        const elM = bsEl('bs-fl-mapel'); if (!elM) return;
+        let mapel = elM.value;
+        if (!elM.dataset.siap) { try { mapel = localStorage.getItem(BS_MAPEL_KEY) || ''; } catch (e) { } elM.dataset.siap = '1'; }
+        const mapelList = bsMapelList();
+        if (mapel && !mapelList.some(m => m === mapel)) mapel = '';
+        elM.innerHTML = bsOptions(mapelList, mapel, 'Semua mapel');
+        const elT = bsEl('bs-fl-tingkat'), tVal = elT.value;
+        elT.innerHTML = bsOptions(bsTingkatList(), tVal, 'Semua kelas');
+        const elJ = bsEl('bs-fl-jenis'), jVal = elJ.value;
+        elJ.innerHTML = bsOptions(BS_JENIS.map(j => ({ v: j.k, l: j.n })), jVal, 'Semua jenis');
+        bsIsiFilterTP();
+    }
+    function bsIsiFilterTP() {
+        const mapel = bsVal('bs-fl-mapel');
+        try { localStorage.setItem(BS_MAPEL_KEY, mapel); } catch (e) { }
+        const el = bsEl('bs-fl-tp'), v = el.value;
+        el.innerHTML = mapel ? bsTpOptions(mapel, v, 'Semua TP') + `<option value="__tanpa"${v === '__tanpa' ? ' selected' : ''}>Tanpa TP</option>` : '<option value="">Semua TP (pilih mapel dulu)</option>';
+        el.disabled = !mapel;
+    }
+    function bsFilterSoal() {
+        const mapel = bsVal('bs-fl-mapel'), tingkat = bsVal('bs-fl-tingkat'), tp = bsVal('bs-fl-tp'), jenis = bsVal('bs-fl-jenis'), level = bsVal('bs-fl-level');
+        const cari = bsVal('bs-fl-cari').trim().toLowerCase();
+        return bsSoalList().filter(s => {
+            if (mapel && !bsSama(s.Mapel, mapel)) return false;
+            if (tingkat && s.Tingkat && !bsSama(s.Tingkat, tingkat)) return false;
+            if (tp === '__tanpa' && bsTpById(s.TPID)) return false;
+            if (tp && tp !== '__tanpa' && String(s.TPID) !== String(tp)) return false;
+            if (jenis && s.Jenis !== jenis) return false;
+            if (level && bsGrup(s.Level) !== level) return false;
+            if (cari && !(String(s.Pertanyaan || '') + ' ' + String(s.Bacaan || '') + ' ' + bsOpsi(s).join(' ') + ' ' + String(s.Kunci || '')).toLowerCase().includes(cari)) return false;
+            return true;
+        });
+    }
+    function bsRenderDaftar() {
+        const box = bsEl('bs-daftar'); if (!box) return;
+        const semua = bsSoalList(), list = bsFilterSoal();
+        const stats = bsEl('bs-stats'), info = bsEl('bs-daftar-info');
+        if (semua.length === 0) {
+            stats.innerHTML = '';
+            info.innerHTML = '';
+            box.innerHTML = `<div class="ag-empty"><i class="bi bi-ui-checks" aria-hidden="true"></i>
+                <div class="fw-bold" style="color: var(--navy-deep);">Bank Soal masih kosong</div>
+                <p class="mb-3 mt-1">Tambahkan soal satu per satu, tempel banyak soal dari Word, atau mulai dari contoh soal.</p>
+                <div class="d-flex flex-wrap gap-2 justify-content-center">
+                    <button type="button" class="ag-btn ag-btn-primary" onclick="bsBukaForm()"><i class="bi bi-plus-lg"></i> Tambah soal</button>
+                    <button type="button" class="ag-btn" onclick="bsBukaTempel()"><i class="bi bi-clipboard-plus"></i> Tempel banyak soal</button>
+                    <button type="button" class="ag-btn ag-btn-new" onclick="bsTambahContoh()"><i class="bi bi-stars"></i> Pakai ${bsBuatContoh().length} contoh soal</button>
+                </div></div>`;
+            return;
+        }
+        const hit = {}; list.forEach(s => { hit[s.Jenis] = (hit[s.Jenis] || 0) + 1; hit[bsGrup(s.Level)] = (hit[bsGrup(s.Level)] || 0) + 1; });
+        stats.innerHTML = BS_JENIS.filter(j => hit[j.k]).map(j => `<span class="bs-pill">${escapeHtml(j.n)} ${hit[j.k]}</span>`).join('') +
+            (list.length ? '<span class="bs-sep" aria-hidden="true"></span>' : '') +
+            ['mudah', 'sedang', 'sulit'].filter(g => hit[g]).map(g => `<span class="bs-pill ${g}">${bsGrupNama(g)}${g === 'sulit' ? ' (HOTS)' : ''} ${hit[g]}</span>`).join('');
+        const nContoh = semua.filter(s => s.Contoh === '1').length;
+        info.innerHTML = `Menampilkan ${list.length} dari ${semua.length} soal.` +
+            (nContoh ? ` Ada ${nContoh} contoh soal bawaan. <a href="javascript:void(0)" onclick="bsHapusContoh()">Hapus semua contoh soal</a>` : '');
+        if (list.length === 0) {
+            box.innerHTML = '<div class="ag-empty"><i class="bi bi-search" aria-hidden="true"></i>Tidak ada soal yang cocok dengan filter. Ubah filter di atas atau tambah soal baru.</div>';
+            return;
+        }
+        const pakai = bsPakaiMap();
+        const BATAS = 300;
+        box.innerHTML = '<div class="bs-list">' + list.slice(0, BATAS).map((s, i) => {
+            const g = bsGrup(s.Level), tpk = bsTpKode(s);
+            const pk = pakai[s.SoalID];
+            return `<div class="bs-item">
+                <div class="bs-item-no">${i + 1}</div>
+                <div class="bs-item-main">
+                    <div class="bs-item-q">${s.Bacaan ? '<i class="bi bi-book me-1" title="Ada teks bacaan" aria-label="Ada teks bacaan"></i>' : ''}${escapeHtml(bsPotong(s.Pertanyaan, 240))}</div>
+                    <div class="bs-item-kunci">${escapeHtml(bsKunciRingkas(s))}</div>
+                    <div class="bs-item-meta">
+                        <span class="bs-tag">${escapeHtml(s.Mapel || '-')}${s.Tingkat ? ' · ' + escapeHtml(s.Tingkat) : ''}</span>
+                        <span class="bs-tag" title="${escapeHtml(bsTpDesc(s))}">${escapeHtml(tpk || 'Tanpa TP')}</span>
+                        <span class="bs-tag jenis">${escapeHtml(bsJenis(s.Jenis).n)}</span>
+                        <span class="bs-lv ${g}">${bsGrupNama(g)} · ${escapeHtml(s.Level || 'C1')}</span>
+                        ${s.Contoh === '1' ? '<span class="bs-tag contoh">Contoh</span>' : ''}
+                        ${pk ? `<span class="bs-tag pakai" title="${escapeHtml(pk.join(', '))}">Dipakai: ${escapeHtml(pk[0])}${pk.length > 1 ? ' +' + (pk.length - 1) : ''}</span>` : ''}
+                    </div>
+                </div>
+                <div class="bs-item-act">
+                    <button type="button" class="ag-iconbtn" onclick="bsBukaForm('${escapeHtml(s.SoalID)}')" title="Edit soal" aria-label="Edit soal ${i + 1}"><i class="bi bi-pencil"></i></button>
+                    <button type="button" class="ag-iconbtn" onclick="bsDuplikatSoal('${escapeHtml(s.SoalID)}')" title="Duplikat soal" aria-label="Duplikat soal ${i + 1}"><i class="bi bi-copy"></i></button>
+                    <button type="button" class="ag-iconbtn ag-btn-danger-outline" onclick="bsHapusSoal('${escapeHtml(s.SoalID)}')" title="Hapus soal" aria-label="Hapus soal ${i + 1}"><i class="bi bi-trash"></i></button>
+                </div>
+            </div>`;
+        }).join('') + '</div>' + (list.length > BATAS ? `<p class="ag-hint px-3 pb-3">Ditampilkan ${BATAS} soal pertama. Persempit filter untuk melihat soal lainnya.</p>` : '');
+    }
+
+    // ---------- Formulir tambah / edit soal ----------
+    function bsBukaForm(id) {
+        const s = id ? bsSoalList().find(x => String(x.SoalID) === String(id)) : null;
+        if (id && !s) return;
+        bsEditId = s ? s.SoalID : null;
+        const mapelList = bsMapelList();
+        const mapel = s ? s.Mapel : (bsVal('bs-fl-mapel') || mapelList[0] || '');
+        const tpFilter = bsVal('bs-fl-tp');
+        bsForm = s ? {
+            Jenis: s.Jenis || 'PG', Level: s.Level || 'C1', opsi: bsOpsi(s), kunci: String(s.Kunci || '')
+        } : { Jenis: 'PG', Level: 'C1', opsi: ['', '', '', ''], kunci: '' };
+        if ((bsForm.Jenis === 'PG' || bsForm.Jenis === 'PGK') && bsForm.opsi.length < 2) bsForm.opsi = ['', '', '', ''];
+        bsEl('bs-f-mapel').innerHTML = bsOptions(mapelList.includes(mapel) || !mapel ? mapelList : mapelList.concat([mapel]), mapel, mapelList.length ? undefined : '-- Tambahkan mapel dulu --');
+        bsEl('bs-f-tingkat').innerHTML = bsOptions(bsTingkatList(), s ? s.Tingkat : (bsVal('bs-fl-tingkat') || bsTingkatTebak()), 'Semua kelas (umum)');
+        bsFormIsiTP(s ? s.TPID : (tpFilter && tpFilter !== '__tanpa' ? tpFilter : ''));
+        bsEl('bs-f-tanya').value = s ? (s.Pertanyaan || '') : '';
+        bsEl('bs-f-bacaan').value = s ? (s.Bacaan || '') : '';
+        bsEl('bs-f-indikator').value = s ? (s.Indikator || '') : '';
+        bsEl('bs-f-bahas').value = s ? (s.Pembahasan || '') : '';
+        bsEl('bs-f-skor').value = s ? bsSkor(s) : bsJenis('PG').skor;
+        bsFormBacaan(!!(s && s.Bacaan));
+        bsEl('bs-form-judul').textContent = s ? 'Edit soal' : 'Tambah soal';
+        bsEl('bs-f-lagi').style.display = s ? 'none' : '';
+        bsFormRenderPilihan();
+        bsModal('modalSoal').show();
+        setTimeout(() => bsEl('bs-f-tanya').focus(), 350);
+    }
+    function bsFormIsiTP(val) {
+        const mapel = bsVal('bs-f-mapel');
+        const el = bsEl('bs-f-tp');
+        const v = val !== undefined ? val : el.value;
+        const tps = bsTpMapel(mapel);
+        el.innerHTML = bsTpOptions(mapel, v, tps.length ? '— Tanpa TP —' : '— Belum ada TP untuk mapel ini —');
+        if (val && !tps.some(t => String(t.id) === String(val))) {
+            // TP lama sudah tidak ada di daftar: tetap tampilkan agar tidak hilang saat disimpan
+            const s = bsSoalList().find(x => String(x.SoalID) === String(bsEditId));
+            if (s && s.TPDesc) el.insertAdjacentHTML('beforeend', `<option value="${escapeHtml(val)}" selected>${escapeHtml((s.TPKode || 'TP') + ' · ' + bsPotong(s.TPDesc, 80))} (tersimpan)</option>`);
+        }
+    }
+    function bsFormBacaan(buka) {
+        bsEl('bs-f-bacaan-box').style.display = buka ? '' : 'none';
+        bsEl('bs-f-bacaan-link').style.display = buka ? 'none' : '';
+        if (buka && bsEl('bs-f-bacaan-box').style.display === '' && !bsEl('bs-f-bacaan').value) setTimeout(() => bsEl('bs-f-bacaan').focus(), 50);
+    }
+    function bsFormRenderPilihan() {
+        bsEl('bs-f-jenis').innerHTML = BS_JENIS.map(j => `<button type="button" class="bs-seg${bsForm.Jenis === j.k ? ' on' : ''}" aria-pressed="${bsForm.Jenis === j.k}" onclick="bsFormJenis('${j.k}')">${escapeHtml(j.n)}</button>`).join('');
+        bsEl('bs-f-level').innerHTML = BS_LEVEL.map(l => `<button type="button" class="bs-seg lv ${bsGrup(l.k)}${bsForm.Level === l.k ? ' on' : ''}" aria-pressed="${bsForm.Level === l.k}" onclick="bsFormLevel('${l.k}')" title="${l.n}">${bsForm.Level === l.k ? bsGrupNama(bsGrup(l.k)) + ' · ' : ''}${l.k} ${bsForm.Level === l.k ? l.n : ''}</button>`).join('');
+        bsFormRenderJawab();
+    }
+    function bsFormBacaJawab() {
+        if (!bsForm) return;
+        const j = bsForm.Jenis;
+        if (j === 'PG' || j === 'PGK') bsForm.opsi = [...document.querySelectorAll('#bs-f-jawab .bs-opsi input[type=text]')].map(i => i.value);
+        if (j === 'ISIAN') bsForm.kunci = (bsEl('bs-f-kunci-isian') || {}).value || '';
+        if (j === 'URAIAN') bsForm.kunci = (bsEl('bs-f-kunci-uraian') || {}).value || '';
+    }
+    function bsFormRenderJawab() {
+        const j = bsForm.Jenis, box = bsEl('bs-f-jawab');
+        if (j === 'PG' || j === 'PGK') {
+            const kunci = String(bsForm.kunci).split(',').map(x => x.trim());
+            box.innerHTML = `<span class="bs-label">Pilihan jawaban <span class="bs-sub">· ketuk huruf untuk menandai kunci${j === 'PGK' ? ' (tandai semua jawaban yang benar)' : ''}</span></span>
+                <div class="d-flex flex-column gap-2">${bsForm.opsi.map((o, i) => {
+                    const on = kunci.includes(BS_HURUF[i]);
+                    return `<div class="bs-opsi${on ? ' kunci' : ''}">
+                        <button type="button" class="bs-huruf" onclick="bsFormKunci(${i})" aria-pressed="${on}" aria-label="${on ? BS_HURUF[i] + ' adalah kunci' : 'Jadikan ' + BS_HURUF[i] + ' kunci'}">${BS_HURUF[i]}</button>
+                        <input type="text" value="${escapeHtml(o)}" aria-label="Opsi ${BS_HURUF[i]}" placeholder="Opsi ${BS_HURUF[i]}">
+                        ${on ? '<span class="bs-kuncilbl">KUNCI</span>' : ''}
+                        ${bsForm.opsi.length > 2 ? `<button type="button" class="ag-iconbtn" style="width:36px;height:36px;flex-basis:36px;border:0" onclick="bsFormHapusOpsi(${i})" aria-label="Hapus opsi ${BS_HURUF[i]}" title="Hapus opsi"><i class="bi bi-x-lg"></i></button>` : ''}
+                    </div>`;
+                }).join('')}</div>
+                ${bsForm.opsi.length < 5 ? `<a href="javascript:void(0)" class="small fw-semibold d-inline-block mt-2" onclick="bsFormTambahOpsi()">+ Tambah opsi ${BS_HURUF[bsForm.opsi.length]}</a>` : ''}`;
+        } else if (j === 'BS') {
+            box.innerHTML = `<span class="bs-label">Kunci jawaban</span><div class="bs-segs">
+                <button type="button" class="bs-seg${bsForm.kunci === 'B' ? ' on' : ''}" aria-pressed="${bsForm.kunci === 'B'}" onclick="bsFormKunciBS('B')">Benar</button>
+                <button type="button" class="bs-seg${bsForm.kunci === 'S' ? ' on' : ''}" aria-pressed="${bsForm.kunci === 'S'}" onclick="bsFormKunciBS('S')">Salah</button></div>`;
+        } else if (j === 'ISIAN') {
+            box.innerHTML = `<label class="ag-field">Kunci jawaban <span class="bs-sub">(jika ada jawaban lain yang juga benar, pisahkan dengan garis miring: ptialin / amilase)</span>
+                <input type="text" class="form-control" id="bs-f-kunci-isian" value="${escapeHtml(bsForm.kunci)}"></label>`;
+        } else {
+            box.innerHTML = `<label class="ag-field">Pedoman penskoran / jawaban yang diharapkan <span class="bs-sub">(tercetak di kunci jawaban)</span>
+                <textarea class="form-control" id="bs-f-kunci-uraian" rows="3" placeholder="Contoh: Menyebut fungsi epiglotis (skor 2); menjelaskan makanan masuk ke saluran napas (skor 2)">${escapeHtml(bsForm.kunci)}</textarea></label>`;
+        }
+    }
+    function bsFormJenis(k) {
+        bsFormBacaJawab();
+        const lama = bsForm.Jenis; if (lama === k) return;
+        const elSkor = bsEl('bs-f-skor');
+        if (parseFloat(elSkor.value) === bsJenis(lama).skor || !elSkor.value) elSkor.value = bsJenis(k).skor;
+        const pilihan = x => x === 'PG' || x === 'PGK';
+        if (pilihan(k) && !pilihan(lama)) { bsForm.opsi = bsForm.opsi.length >= 2 ? bsForm.opsi : ['', '', '', '']; bsForm.kunci = ''; }
+        else if (pilihan(k) && pilihan(lama)) { if (k === 'PG') bsForm.kunci = String(bsForm.kunci).split(',')[0] || ''; }
+        else if (!pilihan(k) && (pilihan(lama) || lama === 'BS' || k === 'BS')) bsForm.kunci = '';
+        bsForm.Jenis = k;
+        bsFormRenderPilihan();
+    }
+    function bsFormLevel(k) { bsFormBacaJawab(); bsForm.Level = k; bsFormRenderPilihan(); }
+    function bsFormKunci(i) {
+        bsFormBacaJawab();
+        const h = BS_HURUF[i];
+        if (bsForm.Jenis === 'PG') bsForm.kunci = h;
+        else { const k = String(bsForm.kunci).split(',').map(x => x.trim()).filter(Boolean); const at = k.indexOf(h); if (at >= 0) k.splice(at, 1); else k.push(h); bsForm.kunci = k.sort().join(','); }
+        bsFormRenderJawab();
+    }
+    function bsFormKunciBS(v) { bsForm.kunci = v; bsFormRenderJawab(); }
+    function bsFormTambahOpsi() { bsFormBacaJawab(); if (bsForm.opsi.length < 5) bsForm.opsi.push(''); bsFormRenderJawab(); const ins = document.querySelectorAll('#bs-f-jawab .bs-opsi input[type=text]'); if (ins.length) ins[ins.length - 1].focus(); }
+    function bsFormHapusOpsi(i) {
+        bsFormBacaJawab();
+        if (bsForm.opsi.length <= 2) return;
+        // geser huruf kunci mengikuti opsi yang tersisa
+        const kunci = String(bsForm.kunci).split(',').map(x => x.trim()).filter(Boolean).map(h => BS_HURUF.indexOf(h)).filter(x => x >= 0 && x !== i).map(x => BS_HURUF[x > i ? x - 1 : x]);
+        bsForm.opsi.splice(i, 1); bsForm.kunci = kunci.join(',');
+        bsFormRenderJawab();
+    }
+    function bsSimpanSoal(lagi) {
+        bsFormBacaJawab();
+        const f = bsForm, tanya = bsVal('bs-f-tanya').trim(), mapel = bsVal('bs-f-mapel');
+        const gagal = msg => Swal.fire({ icon: 'warning', title: 'Belum lengkap', text: msg });
+        if (!mapel) return gagal('Pilih mata pelajaran. Jika belum ada, tambahkan mapel di menu Jurnal Harian atau Data Nilai.');
+        if (!tanya) return gagal('Tulis pertanyaannya dulu.');
+        let opsi = [];
+        if (f.Jenis === 'PG' || f.Jenis === 'PGK') {
+            opsi = f.opsi.map(o => o.trim());
+            while (opsi.length > 2 && !opsi[opsi.length - 1] && !String(f.kunci).includes(BS_HURUF[opsi.length - 1])) opsi.pop();
+            if (opsi.filter(Boolean).length < 2 || opsi.some(o => !o)) return gagal('Isi semua pilihan jawaban (minimal 2), atau hapus pilihan yang kosong.');
+            const k = String(f.kunci).split(',').filter(h => BS_HURUF.indexOf(h) >= 0 && BS_HURUF.indexOf(h) < opsi.length);
+            if (k.length === 0) return gagal('Tandai kunci jawaban dengan mengetuk hurufnya.');
+            if (f.Jenis === 'PGK' && k.length < 2) return gagal('PG Kompleks perlu minimal 2 jawaban benar. Jika hanya satu, pilih jenis Pilihan ganda.');
+            f.kunci = k.join(',');
+        } else if (f.Jenis === 'BS') {
+            if (f.kunci !== 'B' && f.kunci !== 'S') return gagal('Pilih kunci jawaban: Benar atau Salah.');
+        } else if (f.Jenis === 'ISIAN') {
+            if (!String(f.kunci).trim()) return gagal('Isi kunci jawaban soal isian.');
+        }
+        const tpId = bsVal('bs-f-tp'), tp = bsTpById(tpId);
+        const lama = bsEditId ? bsSoalList().find(x => String(x.SoalID) === String(bsEditId)) : null;
+        const skor = parseFloat(String(bsVal('bs-f-skor')).replace(',', '.'));
+        const row = {
+            SoalID: lama ? lama.SoalID : bsId('SO'), Mapel: mapel, Tingkat: bsVal('bs-f-tingkat'),
+            TPID: tpId, TPKode: tp ? (tp.code || '') : (tpId && lama ? lama.TPKode || '' : ''), TPDesc: tp ? (tp.desc || '') : (tpId && lama ? lama.TPDesc || '' : ''),
+            Jenis: f.Jenis, Level: f.Level, Bacaan: bsVal('bs-f-bacaan').trim(), Pertanyaan: tanya,
+            Opsi: JSON.stringify(opsi), Kunci: String(f.kunci || '').trim(), Pembahasan: bsVal('bs-f-bahas').trim(),
+            Indikator: bsVal('bs-f-indikator').trim(), Skor: String(isNaN(skor) || skor < 0 ? bsJenis(f.Jenis).skor : skor),
+            Contoh: '', Dibuat: lama ? (lama.Dibuat || '') : new Date().toISOString(), Diubah: new Date().toISOString()
+        };
+        if (lama) Object.assign(lama, row); else bsSoalList().push(row);
+        syncDB();
+        bsEl('bs-tab-daftar-n').textContent = String(bsSoalList().length);
+        const fm = bsEl('bs-fl-mapel');
+        if (fm && fm.value && !bsSama(fm.value, mapel)) { fm.value = mapel; bsIsiFilterTP(); }
+        if (!bsMapelList().length || ![...fm.options].some(o => o.value === mapel)) bsIsiFilter();
+        bsRenderDaftar();
+        if (lagi) {
+            bsEditId = null;
+            bsForm = { Jenis: f.Jenis, Level: f.Level, opsi: (f.Jenis === 'PG' || f.Jenis === 'PGK') ? opsi.map(() => '') : [], kunci: '' };
+            if (bsForm.opsi.length < 2) bsForm.opsi = ['', '', '', ''];
+            ['bs-f-tanya', 'bs-f-indikator', 'bs-f-bahas', 'bs-f-bacaan'].forEach(id => bsEl(id).value = '');
+            bsFormBacaan(false);
+            bsFormRenderPilihan();
+            bsToast('Soal tersimpan. Silakan tulis soal berikutnya.');
+            setTimeout(() => bsEl('bs-f-tanya').focus(), 50);
+        } else {
+            bsModal('modalSoal').hide();
+            bsToast(lama ? 'Perubahan soal tersimpan' : 'Soal tersimpan ke Bank Soal');
+        }
+    }
+    function bsDuplikatSoal(id) {
+        const s = bsSoalList().find(x => String(x.SoalID) === String(id)); if (!s) return;
+        const salin = Object.assign({}, s, { SoalID: bsId('SO'), Contoh: '', Dibuat: new Date().toISOString(), Diubah: new Date().toISOString() });
+        const at = bsSoalList().indexOf(s);
+        bsSoalList().splice(at + 1, 0, salin);
+        syncDB(); bsTab('daftar');
+        bsBukaForm(salin.SoalID);
+        bsToast('Salinan dibuat. Ubah seperlunya lalu simpan.', 'info');
+    }
+    function bsHapusSoal(id) {
+        const s = bsSoalList().find(x => String(x.SoalID) === String(id)); if (!s) return;
+        const dipakai = bsPaketList().filter(p => bsArr(p.SoalIDs).includes(s.SoalID));
+        Swal.fire({
+            icon: 'warning', title: 'Hapus soal ini?',
+            html: `<div class="text-start small">${escapeHtml(bsPotong(s.Pertanyaan, 160))}</div>` + (dipakai.length ? `<div class="mt-2 small text-danger">Soal ini ada di ${dipakai.length} paket soal dan akan dikeluarkan dari paket tersebut.</div>` : ''),
+            showCancelButton: true, confirmButtonText: 'Ya, hapus', cancelButtonText: 'Batal', confirmButtonColor: '#C44747'
+        }).then(r => {
+            if (!r.isConfirmed) return;
+            db.bankSoal = bsSoalList().filter(x => x !== s);
+            dipakai.forEach(p => { p.SoalIDs = JSON.stringify(bsArr(p.SoalIDs).filter(x => x !== s.SoalID)); });
+            syncDB(); bsTab('daftar');
+            bsToast('Soal dihapus');
+        });
+    }
+
+    // ---------- Contoh soal bawaan ----------
+    function bsBuatContoh() {
+        const tp = id => { const t = DEFAULT_TP_BANK.find(x => x.id === id); return { TPID: id, TPKode: t ? t.code : '', TPDesc: t ? t.desc : '' }; };
+        const S = (mapel, tpId, jenis, level, tanya, opsi, kunci, extra) => Object.assign({
+            Mapel: mapel, Tingkat: '', Jenis: jenis, Level: level, Bacaan: '', Pertanyaan: tanya, Opsi: JSON.stringify(opsi || []), Kunci: kunci,
+            Pembahasan: '', Indikator: '', Skor: String(bsJenis(jenis).skor), Contoh: '1'
+        }, tp(tpId), extra || {});
+        return [
+            S('Matematika', 'TP-MAT-01', 'PG', 'C1', 'Hasil dari 125 × 8 adalah …', ['900', '1.000', '1.025', '1.250'], 'B', { Indikator: 'Menghitung hasil perkalian bilangan cacah' }),
+            S('Matematika', 'TP-MAT-01', 'PG', 'C3', 'Ibu membeli 4 kotak kue. Setiap kotak berisi 15 kue. Semua kue dibagikan sama banyak kepada 6 anak. Setiap anak mendapat … kue.', ['8', '10', '12', '15'], 'B', { Indikator: 'Menyelesaikan masalah sehari-hari dengan perkalian dan pembagian', Pembahasan: '4 × 15 = 60 kue, lalu 60 : 6 = 10 kue.' }),
+            S('Matematika', 'TP-MAT-02', 'ISIAN', 'C2', 'Pecahan yang senilai dengan 2/3 dan berpenyebut 12 adalah …', [], '8/12', { Indikator: 'Menentukan pecahan senilai' }),
+            S('Matematika', 'TP-MAT-02', 'BS', 'C2', 'Pecahan 3/4 lebih besar daripada 2/3.', [], 'B', { Indikator: 'Membandingkan dua pecahan', Pembahasan: '3/4 = 9/12 dan 2/3 = 8/12, jadi 3/4 lebih besar.' }),
+            S('Matematika', 'TP-MAT-02', 'PGK', 'C3', 'Pilih semua pecahan yang senilai dengan 1/2.', ['2/4', '3/5', '4/8', '5/12'], 'A,C', { Indikator: 'Mengidentifikasi pecahan-pecahan senilai' }),
+            S('Matematika', 'TP-MAT-03', 'PG', 'C3', 'Sebuah persegi panjang memiliki panjang 12 cm dan lebar 5 cm. Keliling persegi panjang tersebut adalah …', ['17 cm', '34 cm', '60 cm', '120 cm'], 'B', { Indikator: 'Menghitung keliling persegi panjang', Pembahasan: 'K = 2 × (12 + 5) = 34 cm.' }),
+            S('Matematika', 'TP-MAT-03', 'PG', 'C4', 'Luas sebuah persegi adalah 64 cm². Jika setiap sisinya diperpanjang 2 cm, luas persegi yang baru adalah …', ['66 cm²', '72 cm²', '80 cm²', '100 cm²'], 'D', { Indikator: 'Menganalisis perubahan luas persegi', Pembahasan: 'Sisi awal 8 cm, sisi baru 10 cm, luas baru 10 × 10 = 100 cm².' }),
+            S('Matematika', 'TP-MAT-03', 'URAIAN', 'C3', 'Pak Budi akan memasang pagar di sekeliling kebun berbentuk persegi dengan panjang sisi 9 m. Harga pagar Rp25.000 per meter. Berapa biaya yang diperlukan? Tuliskan cara pengerjaannya!', [], 'Menghitung keliling kebun: 4 × 9 m = 36 m (skor 2). Menghitung biaya: 36 × Rp25.000 = Rp900.000 (skor 2).', { Indikator: 'Menyelesaikan masalah keliling persegi dalam kehidupan sehari-hari' }),
+            S('Bahasa Indonesia', 'TP-BIN-01', 'PG', 'C2', 'Ide pokok paragraf tersebut adalah …', ['Bulu kucing lembut', 'Kucing adalah hewan peliharaan yang banyak disukai', 'Kucing perlu dimandikan', 'Kucing mudah diberi makan'], 'B', { Bacaan: 'Kucing adalah hewan peliharaan yang banyak disukai. Bulunya lembut dan tingkahnya lucu. Kucing juga mudah dirawat. Cukup diberi makan secara teratur dan dimandikan sesekali.', Indikator: 'Menentukan ide pokok paragraf' }),
+            S('Bahasa Indonesia', 'TP-BIN-01', 'PG', 'C1', 'Paragraf yang kalimat utamanya terletak di awal paragraf disebut paragraf …', ['deduktif', 'induktif', 'campuran', 'naratif'], 'A', { Indikator: 'Mengenali jenis paragraf berdasarkan letak kalimat utama' }),
+            S('Bahasa Indonesia', 'TP-BIN-04', 'PG', 'C2', 'Arti ungkapan "panjang tangan" adalah …', ['suka menolong', 'suka mencuri', 'rajin bekerja', 'pandai berbicara'], 'B', { Indikator: 'Menjelaskan makna ungkapan' }),
+            S('Bahasa Indonesia', 'TP-BIN-04', 'BS', 'C1', 'Ungkapan "buah tangan" berarti oleh-oleh.', [], 'B', { Indikator: 'Mengenali makna ungkapan' }),
+            S('Bahasa Indonesia', 'TP-BIN-02', 'URAIAN', 'C6', 'Tulislah tiga kalimat laporan hasil pengamatanmu terhadap tanaman di halaman sekolah! Perhatikan penggunaan huruf kapital dan tanda baca.', [], 'Isi sesuai hasil pengamatan tanaman (skor 2). Huruf kapital dan tanda baca tepat (skor 1). Kalimat runtut dan jelas (skor 1).', { Indikator: 'Menulis kalimat laporan hasil pengamatan' }),
+            S('IPAS', 'TP-IPA-01', 'PG', 'C1', 'Bagian tumbuhan yang berfungsi menyerap air dan mineral dari dalam tanah adalah …', ['akar', 'batang', 'daun', 'bunga'], 'A', { Indikator: 'Menyebutkan fungsi akar' }),
+            S('IPAS', 'TP-IPA-01', 'PG', 'C2', 'Paruh burung elang yang tajam dan melengkung berguna untuk …', ['menghisap nektar', 'mencabik daging', 'menyaring makanan di air', 'memecah biji'], 'B', { Indikator: 'Menjelaskan hubungan bentuk paruh dengan fungsinya' }),
+            S('IPAS', 'TP-IPA-01', 'PGK', 'C3', 'Pilih dua hewan yang bernapas dengan insang.', ['ikan mas', 'katak dewasa', 'kucing', 'udang'], 'A,D', { Indikator: 'Mengelompokkan hewan berdasarkan alat pernapasannya' }),
+            S('IPAS', 'TP-IPA-02', 'PG', 'C1', 'Peristiwa berubahnya air menjadi uap karena panas matahari disebut …', ['evaporasi', 'kondensasi', 'presipitasi', 'infiltrasi'], 'A', { Indikator: 'Menyebutkan tahap evaporasi pada siklus air' }),
+            S('IPAS', 'TP-IPA-02', 'BS', 'C2', 'Kondensasi adalah proses uap air berubah menjadi titik-titik air dan membentuk awan.', [], 'B', { Indikator: 'Menjelaskan tahap kondensasi' }),
+            S('IPAS', 'TP-IPA-02', 'ISIAN', 'C1', 'Air hujan yang meresap ke dalam tanah disebut proses …', [], 'infiltrasi', { Indikator: 'Menyebutkan tahap infiltrasi' }),
+            S('IPAS', 'TP-IPA-02', 'URAIAN', 'C4', 'Banyak pohon di daerah perbukitan ditebang. Jelaskan dampaknya terhadap siklus air dan bencana yang mungkin terjadi!', [], 'Air hujan sulit meresap ke tanah karena tidak ada akar pohon (skor 2). Menyebut banjir atau tanah longsor (skor 1). Menyebut cadangan air tanah berkurang sehingga kekeringan saat kemarau (skor 1).', { Indikator: 'Menganalisis dampak penebangan pohon terhadap siklus air' })
+        ].map((s, i) => Object.assign({ SoalID: 'SOC' + String(i + 1).padStart(2, '0'), Dibuat: new Date().toISOString(), Diubah: new Date().toISOString() }, s));
+    }
+    function bsTambahContoh() {
+        const ada = new Set(bsSoalList().map(s => s.SoalID));
+        const baru = bsBuatContoh().filter(s => !ada.has(s.SoalID));
+        if (!baru.length) return bsToast('Contoh soal sudah ada di Bank Soal', 'info');
+        baru.forEach(s => bsSoalList().push(s));
+        syncDB(); bsIsiFilter(); bsTab('daftar');
+        bsToast(baru.length + ' contoh soal ditambahkan');
+    }
+    function bsHapusContoh() {
+        const contoh = bsSoalList().filter(s => s.Contoh === '1');
+        if (!contoh.length) return;
+        Swal.fire({ icon: 'question', title: 'Hapus semua contoh soal?', text: `${contoh.length} contoh soal bawaan dihapus. Soal buatan Anda tidak terhapus.`, showCancelButton: true, confirmButtonText: 'Ya, hapus', cancelButtonText: 'Batal', confirmButtonColor: '#C44747' })
+            .then(r => {
+                if (!r.isConfirmed) return;
+                const ids = new Set(contoh.map(s => s.SoalID));
+                db.bankSoal = bsSoalList().filter(s => !ids.has(s.SoalID));
+                bsPaketList().forEach(p => { const a = bsArr(p.SoalIDs); if (a.some(x => ids.has(x))) p.SoalIDs = JSON.stringify(a.filter(x => !ids.has(x))); });
+                syncDB(); bsIsiFilter(); bsTab('daftar');
+                bsToast('Contoh soal dihapus');
+            });
+    }
+    // Mode demo (halaman coba gratis): isi contoh soal dan satu paket agar pengunjung bisa langsung mencoba.
+    function bsIsiContohDemo() {
+        db.bankSoal = bsBuatContoh();
+        const ipas = db.bankSoal.filter(s => s.Mapel === 'IPAS');
+        const now = new Date().toISOString();
+        db.paketSoal = [{
+            PaketID: 'PKDEMO1', Nama: 'PTS Ganjil · IPAS Kelas 5', Mapel: 'IPAS', Tingkat: 'Kelas 5', Jenis: 'PTS', Semester: 'ganjil',
+            TahunPelajaran: getActiveTapel(), Tanggal: '', Waktu: '60 menit', Petunjuk: 'Berdoalah sebelum mengerjakan. Bacalah setiap soal dengan teliti.',
+            TPIDs: JSON.stringify(['TP-IPA-01', 'TP-IPA-02']), TanpaTP: '', Komposisi: JSON.stringify({ PG: 3, PGK: 1, BS: 1, ISIAN: 1, URAIAN: 1 }),
+            Cara: 'otomatis', Utamakan: '1', SoalIDs: JSON.stringify(ipas.map(s => s.SoalID)), DuaPaket: '1', AcakSoal: '1', AcakOpsi: '1', Dibuat: now, Diubah: now
+        }];
+        db.config.bsContohDemo = '1';
+    }
+
+    // ---------- Tempel banyak soal ----------
+    function bsBukaTempel() {
+        const mapelList = bsMapelList(), mapel = bsVal('bs-fl-mapel') || mapelList[0] || '';
+        bsEl('bs-t-mapel').innerHTML = bsOptions(mapelList, mapel, mapelList.length ? undefined : '-- Tambahkan mapel dulu --');
+        bsEl('bs-t-tingkat').innerHTML = bsOptions(bsTingkatList(), bsVal('bs-fl-tingkat') || bsTingkatTebak(), 'Semua kelas (umum)');
+        bsEl('bs-t-level').innerHTML = bsOptions(BS_LEVEL.map(l => ({ v: l.k, l: `${bsGrupNama(bsGrup(l.k))} · ${l.k} ${l.n}` })), 'C2');
+        bsTempelIsiTP();
+        bsEl('bs-t-teks').value = '';
+        bsTempelPratinjau(true);
+        bsModal('modalTempelSoal').show();
+        setTimeout(() => bsEl('bs-t-teks').focus(), 350);
+    }
+    function bsTempelIsiTP() {
+        const mapel = bsVal('bs-t-mapel'), tpF = bsVal('bs-fl-tp');
+        bsEl('bs-t-tp').innerHTML = bsTpOptions(mapel, tpF && tpF !== '__tanpa' ? tpF : '', bsTpMapel(mapel).length ? '— Tanpa TP —' : '— Belum ada TP untuk mapel ini —');
+    }
+    function bsParseTempel(teks, levelAwal) {
+        const lines = String(teks || '').replace(/\r/g, '').split('\n');
+        const items = []; let cur = null, field = null;
+        const reNo = /^(\d{1,3})\s*[.)]\s*(.+)$/;
+        const reOp = /^([A-Ea-e])\s*[.)]\s*(.+)$/;
+        const reKunci = /^(kunci(\s+jawaban)?|jawaban)\s*[:=]\s*(.*)$/i;
+        const reRubrik = /^(rubrik|pedoman(\s+penskoran)?|kriteria(\s+penilaian)?)\s*[:=]\s*(.*)$/i;
+        const reBahas = /^pembahasan\s*[:=]\s*(.*)$/i;
+        const reSkor = /^skor(\s+maks(imal)?)?\s*[:=]\s*(\d+(?:[.,]\d+)?)$/i;
+        const reJudul = /^([A-E]|I{1,3}|IV|V)\s*[.)]\s*(soal\s+)?(pilihan\s+ganda|pg\b|isian|uraian|esai|essay|benar|menjodohkan|jawablah|pilihlah|isilah)/i;
+        const reInline = /^[A-Ea-e]\s*[.)]\s*\S.*\s[B-Eb-e]\s*[.)]\s*\S/;
+        lines.forEach(raw => {
+            const line = raw.trim(); if (!line) return;
+            let m;
+            if (reJudul.test(line)) { field = null; return; }
+            m = line.match(reNo);
+            if (m && (!cur || +m[1] === +cur.no + 1 || field === 'kunci' || field === 'opsi' || field === null)) {
+                cur = { no: m[1], tanya: m[2], opsi: [], kunci: '', rubrik: '', bahas: '', skor: '' }; items.push(cur); field = 'tanya'; return;
+            }
+            if (!cur) return;
+            if ((m = line.match(reKunci))) { cur.kunci = m[3].trim(); field = 'kunci'; return; }
+            if ((m = line.match(reRubrik))) { cur.rubrik = m[4].trim(); field = 'rubrik'; return; }
+            if ((m = line.match(reBahas))) { cur.bahas = m[1].trim(); field = 'bahas'; return; }
+            if ((m = line.match(reSkor))) { cur.skor = m[3].replace(',', '.'); return; }
+            if ((field === 'tanya' || field === 'opsi') && reInline.test(line)) {
+                line.split(/\s+(?=[B-Eb-e]\s*[.)]\s*\S)/).forEach(part => { const mm = part.match(reOp); if (mm && cur.opsi.length < 5) cur.opsi.push(mm[2].trim()); });
+                field = 'opsi'; return;
+            }
+            if ((field === 'tanya' || field === 'opsi') && (m = line.match(reOp)) && BS_HURUF.indexOf(m[1].toUpperCase()) === cur.opsi.length) {
+                cur.opsi.push(m[2].trim()); field = 'opsi'; return;
+            }
+            if (field === 'opsi') cur.opsi[cur.opsi.length - 1] += ' ' + line;
+            else if (field === 'kunci') cur.kunci += ' ' + line;
+            else if (field === 'rubrik') cur.rubrik += '\n' + line;
+            else if (field === 'bahas') cur.bahas += ' ' + line;
+            else if (field === 'tanya') cur.tanya += '\n' + line;
+        });
+        const reUraian = /^(jelaskan|uraikan|mengapa|bagaimana|tuliskan|tulislah|deskripsikan|bandingkan|berikan|buatlah|analisislah|analisis|sebutkan dan jelaskan|ceritakan|apa yang akan)/i;
+        return items.map(c => {
+            let tanya = c.tanya.trim(), level = levelAwal || 'C2', masalah = '';
+            const lv = tanya.match(/\[\s*(C[1-6])\s*\]/i); if (lv) { level = lv[1].toUpperCase(); tanya = tanya.replace(lv[0], '').trim(); }
+            const bsTag = /\(\s*(B\s*\/\s*S|benar\s*\/\s*salah)\s*\)/i;
+            const isBS = bsTag.test(tanya); tanya = tanya.replace(bsTag, '').trim();
+            const opsi = c.opsi.map(o => o.trim()).filter(Boolean);
+            const kunciTeks = c.kunci.trim();
+            let jenis, kunci = '';
+            if (isBS) {
+                jenis = 'BS';
+                if (/^(b|benar|true|ya)\b/i.test(kunciTeks)) kunci = 'B'; else if (/^(s|salah|false|tidak)\b/i.test(kunciTeks)) kunci = 'S';
+                else masalah = 'Kunci belum ada. Tambahkan baris "Kunci: B" atau "Kunci: S".';
+            } else if (opsi.length >= 2) {
+                let huruf = [];
+                const kecil = kunciTeks.toUpperCase();
+                const awal = kecil.match(/^([A-E])(\s*[.)]|\s*$|\s*,|\s+DAN\s|\s*&)/);
+                if (awal || /^[A-E](\s*[,&/]\s*[A-E]|\s+DAN\s+[A-E])+\s*$/.test(kecil) || /^[A-E]$/.test(kecil)) huruf = (kecil.match(/\b[A-E]\b/g) || []);
+                if (!huruf.length && kunciTeks) { const at = opsi.findIndex(o => bsSama(o, kunciTeks)); if (at >= 0) huruf = [BS_HURUF[at]]; }
+                huruf = [...new Set(huruf)].filter(h => BS_HURUF.indexOf(h) < opsi.length).sort();
+                jenis = huruf.length > 1 ? 'PGK' : 'PG'; kunci = huruf.join(',');
+                if (!huruf.length) masalah = 'Kunci belum ada atau tidak cocok dengan pilihan. Tambahkan baris "Kunci: B".';
+            } else if (opsi.length === 1) {
+                jenis = 'PG'; masalah = 'Pilihan jawaban hanya terbaca satu. Pastikan setiap pilihan diawali huruf A., B., C., dan seterusnya.';
+            } else if (c.rubrik || (reUraian.test(tanya) && (!kunciTeks || kunciTeks.length > 30))) {
+                jenis = 'URAIAN'; kunci = (c.rubrik || kunciTeks).trim();
+            } else if (kunciTeks) {
+                jenis = 'ISIAN'; kunci = kunciTeks;
+            } else if (/(\.\.\.|…|_{3,})/.test(tanya)) {
+                jenis = 'ISIAN'; masalah = 'Kunci belum ada. Tambahkan baris "Kunci: ..." di bawah soal.';
+            } else {
+                jenis = 'URAIAN';
+            }
+            if (!tanya) masalah = 'Pertanyaan kosong.';
+            return { no: c.no, Jenis: jenis, Level: level, Pertanyaan: tanya, Opsi: JSON.stringify(jenis === 'PG' || jenis === 'PGK' ? opsi : []), Kunci: kunci, Pembahasan: c.bahas.trim(), Skor: c.skor || String(bsJenis(jenis).skor), masalah };
+        });
+    }
+    function bsTempelPratinjau(segera) {
+        clearTimeout(bsTempelTimer);
+        const jalan = () => {
+            const box = bsEl('bs-t-hasil'), ringkas = bsEl('bs-t-ringkas');
+            const teks = bsVal('bs-t-teks');
+            bsTempelHasil = bsParseTempel(teks, bsVal('bs-t-level'));
+            if (!teks.trim() || bsTempelHasil.length === 0) {
+                box.innerHTML = `<div class="ag-empty"><i class="bi bi-clipboard" aria-hidden="true"></i>${teks.trim() ? 'Belum ada soal yang terbaca. Pastikan setiap soal diawali nomor dan titik, misalnya "1."' : 'Hasil pemisahan soal muncul di sini.'}</div>`;
+                ringkas.innerHTML = ''; bsTempelUpdateTombol(); return;
+            }
+            const nMasalah = bsTempelHasil.filter(x => x.masalah).length;
+            ringkas.innerHTML = `<span class="bs-pill">${bsTempelHasil.length} soal terbaca</span>` + (nMasalah ? ` <span class="bs-pill sedang">${nMasalah} perlu diperbaiki</span>` : '');
+            box.innerHTML = bsTempelHasil.map((x, i) => {
+                const opsi = bsArr(x.Opsi);
+                const det = x.Jenis === 'PG' || x.Jenis === 'PGK' ? `${bsJenis(x.Jenis).n} · ${opsi.length} opsi${x.Kunci ? ' · Kunci ' + x.Kunci.replace(/,/g, ', ') : ''}`
+                    : x.Jenis === 'BS' ? `Benar/Salah${x.Kunci ? ' · Kunci: ' + (x.Kunci === 'B' ? 'Benar' : 'Salah') : ''}`
+                        : x.Jenis === 'ISIAN' ? `Isian${x.Kunci ? ' · Kunci: ' + bsPotong(x.Kunci, 50) : ''}`
+                            : `Uraian · ${x.Kunci ? 'ada pedoman penskoran' : 'tanpa pedoman penskoran'} · skor maks. ${x.Skor}`;
+                return `<label class="bs-prev${x.masalah ? ' masalah' : ''}">
+                    <input type="checkbox" data-i="${i}" ${x.masalah ? '' : 'checked'} onchange="bsTempelUpdateTombol()" aria-label="Simpan soal ${escapeHtml(x.no)}">
+                    <span style="flex:1;min-width:0"><span class="d-block fw-semibold" style="font-size:.88rem">${escapeHtml(x.no)}. ${escapeHtml(bsPotong(x.Pertanyaan, 140))}</span>
+                    <span class="d-block small ${x.masalah ? 'fw-bold' : 'text-muted'}" style="${x.masalah ? 'color:#8A5A12' : ''}">${escapeHtml(x.masalah || det)} · ${escapeHtml(x.Level)}</span></span>
+                </label>`;
+            }).join('');
+            bsTempelUpdateTombol();
+        };
+        if (segera === true) jalan(); else bsTempelTimer = setTimeout(jalan, 250);
+    }
+    function bsTempelUpdateTombol() {
+        const n = document.querySelectorAll('#bs-t-hasil input[type=checkbox]:checked').length;
+        const b = bsEl('bs-t-simpan'); b.disabled = n === 0;
+        b.textContent = n ? `Simpan ${n} soal ke Bank Soal` : 'Simpan ke Bank Soal';
+    }
+    function bsTempelSimpan() {
+        const mapel = bsVal('bs-t-mapel');
+        if (!mapel) return Swal.fire({ icon: 'warning', title: 'Pilih mata pelajaran', text: 'Jika belum ada, tambahkan mapel di menu Jurnal Harian atau Data Nilai.' });
+        const idx = [...document.querySelectorAll('#bs-t-hasil input[type=checkbox]:checked')].map(c => +c.dataset.i);
+        const tpId = bsVal('bs-t-tp'), tp = bsTpById(tpId), tingkat = bsVal('bs-t-tingkat'), now = new Date().toISOString();
+        const tanpaKunci = idx.filter(i => bsTempelHasil[i] && bsTempelHasil[i].masalah).length;
+        const simpan = () => {
+            idx.forEach(i => {
+                const x = bsTempelHasil[i]; if (!x) return;
+                bsSoalList().push({
+                    SoalID: bsId('SO'), Mapel: mapel, Tingkat: tingkat, TPID: tp ? tp.id : '', TPKode: tp ? (tp.code || '') : '', TPDesc: tp ? (tp.desc || '') : '',
+                    Jenis: x.Jenis, Level: x.Level, Bacaan: '', Pertanyaan: x.Pertanyaan, Opsi: x.Opsi, Kunci: x.Kunci, Pembahasan: x.Pembahasan,
+                    Indikator: '', Skor: x.Skor, Contoh: '', Dibuat: now, Diubah: now
+                });
+            });
+            syncDB();
+            bsModal('modalTempelSoal').hide();
+            const fm = bsEl('bs-fl-mapel'); bsIsiFilter(); if (fm.value && !bsSama(fm.value, mapel)) { fm.value = mapel; bsIsiFilterTP(); }
+            bsTab('daftar');
+            bsToast(idx.length + ' soal tersimpan ke Bank Soal');
+        };
+        if (tanpaKunci) {
+            Swal.fire({ icon: 'question', title: 'Ada soal yang belum lengkap', text: `${tanpaKunci} soal yang dicentang belum punya kunci. Tetap simpan? Kuncinya bisa dilengkapi nanti lewat tombol Edit.`, showCancelButton: true, confirmButtonText: 'Tetap simpan', cancelButtonText: 'Perbaiki dulu' })
+                .then(r => { if (r.isConfirmed) simpan(); });
+        } else simpan();
+    }
+
+    // ---------- Paket soal: daftar ----------
+    function bsRenderPaketList() {
+        const box = bsEl('bs-paket-list'); if (!box) return;
+        const list = bsPaketList().slice().sort((a, b) => String(b.Diubah || '').localeCompare(String(a.Diubah || '')));
+        if (!list.length) {
+            box.innerHTML = `<div class="ag-empty"><i class="bi bi-file-earmark-text" aria-hidden="true"></i>
+                <div class="fw-bold" style="color: var(--navy-deep);">Belum ada paket soal</div>
+                <p class="mb-3 mt-1">Paket soal adalah naskah PH, PTS, atau PAS yang disusun dari soal di Bank Soal.</p>
+                <button type="button" class="ag-btn ag-btn-primary" onclick="bsPaketBaru()"><i class="bi bi-plus-lg"></i> Buat paket soal</button></div>`;
+            return;
+        }
+        const peta = {}; bsSoalList().forEach(s => peta[s.SoalID] = s);
+        box.innerHTML = list.map(p => {
+            const ids = bsArr(p.SoalIDs).filter(id => peta[id]);
+            const skor = ids.reduce((t, id) => t + bsSkor(peta[id]), 0);
+            const id = escapeHtml(p.PaketID);
+            return `<div class="bs-paket-card">
+                <div style="flex: 999 1 280px; min-width: 0;">
+                    <div class="fw-bold" style="color: var(--navy-deep);">${escapeHtml(p.Nama || 'Paket soal')}</div>
+                    <div class="bs-item-meta">
+                        <span class="bs-tag jenis">${escapeHtml((BS_PENILAIAN[p.Jenis] || BS_PENILAIAN.PH).n)}</span>
+                        <span class="bs-tag">${escapeHtml(p.Mapel || '-')}${p.Tingkat ? ' · ' + escapeHtml(p.Tingkat) : ''}</span>
+                        <span class="bs-tag">${escapeHtml(bsCap(p.Semester))} ${escapeHtml(p.TahunPelajaran || '')}</span>
+                        <span class="bs-tag">${ids.length} soal · skor maks. ${skor}</span>
+                        ${p.DuaPaket === '1' ? '<span class="bs-tag">Paket A &amp; B</span>' : ''}
+                        ${p.Tanggal ? `<span class="bs-tag">${escapeHtml(bsTglPanjang(p.Tanggal))}</span>` : ''}
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="ag-btn ag-btn-primary" onclick="bsPaketBuka('${id}')"><i class="bi bi-pencil-square"></i> Buka</button>
+                    <button type="button" class="ag-btn" onclick="bsCetak('${id}','naskah')"><i class="bi bi-printer"></i> Naskah</button>
+                    <button type="button" class="ag-btn" onclick="bsCetak('${id}','kunci')">Kunci</button>
+                    <button type="button" class="ag-btn" onclick="bsCetak('${id}','kisi')">Kisi-kisi</button>
+                    <button type="button" class="ag-btn" onclick="bsCetak('${id}','lj')">Lembar jawaban</button>
+                    <button type="button" class="ag-iconbtn" onclick="bsPaketDuplikat('${id}')" title="Duplikat paket" aria-label="Duplikat paket"><i class="bi bi-copy"></i></button>
+                    <button type="button" class="ag-iconbtn ag-btn-danger-outline" onclick="bsPaketHapus('${id}')" title="Hapus paket" aria-label="Hapus paket"><i class="bi bi-trash"></i></button>
+                </div>
+            </div>`;
+        }).join('');
+    }
+    function bsTglPanjang(iso) {
+        const p = String(iso || '').split('-'); if (p.length !== 3) return String(iso || '');
+        const d = new Date(+p[0], +p[1] - 1, +p[2]); if (isNaN(d)) return String(iso);
+        return BS_HARI[d.getDay()] + ', ' + exTglPanjang(d);
+    }
+    function bsPaketDariRow(p) {
+        return {
+            PaketID: p.PaketID, Nama: p.Nama || '', namaOtomatis: false, Mapel: p.Mapel || '', Tingkat: p.Tingkat || '', Jenis: p.Jenis || 'PH',
+            Semester: p.Semester || 'ganjil', TahunPelajaran: p.TahunPelajaran || getActiveTapel(), Tanggal: p.Tanggal || '', Waktu: p.Waktu || '',
+            Petunjuk: p.Petunjuk || '', TPIDs: bsArr(p.TPIDs), TanpaTP: p.TanpaTP === '1', Komposisi: Object.assign({ PG: 0, PGK: 0, BS: 0, ISIAN: 0, URAIAN: 0 }, bsObj(p.Komposisi)),
+            Cara: p.Cara || 'otomatis', Utamakan: p.Utamakan !== '', SoalIDs: bsArr(p.SoalIDs).filter(id => bsSoalList().some(s => s.SoalID === id)),
+            DuaPaket: p.DuaPaket === '1', AcakSoal: p.AcakSoal !== '', AcakOpsi: p.AcakOpsi !== '', Dibuat: p.Dibuat || '', step: 2, dirty: false
+        };
+    }
+    function bsPaketBaru() {
+        const mapelList = bsMapelList();
+        const tgl = typeof agTglHariIni === 'function' ? agTglHariIni() : tanggalHariIni();
+        bsPaket = {
+            PaketID: '', Nama: '', namaOtomatis: true, Mapel: bsVal('bs-fl-mapel') || mapelList[0] || '', Tingkat: bsVal('bs-fl-tingkat') || bsTingkatTebak(),
+            Jenis: 'PH', Semester: semesterDariTanggal(tgl), TahunPelajaran: getActiveTapel(), Tanggal: tgl, Waktu: '60 menit',
+            Petunjuk: 'Berdoalah sebelum mengerjakan. Bacalah setiap soal dengan teliti sebelum menjawab.',
+            TPIDs: [], TanpaTP: false, Komposisi: { PG: 10, PGK: 0, BS: 0, ISIAN: 5, URAIAN: 3 }, Cara: 'otomatis', Utamakan: true,
+            SoalIDs: [], DuaPaket: false, AcakSoal: true, AcakOpsi: true, Dibuat: '', step: 1, dirty: true
+        };
+        bsPaketNamaOtomatis();
+        bsTab('paketedit');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    function bsPaketBuka(id) {
+        const p = bsPaketList().find(x => String(x.PaketID) === String(id)); if (!p) return;
+        bsPaket = bsPaketDariRow(p);
+        bsTab('paketedit');
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+    function bsPaketDuplikat(id) {
+        const p = bsPaketList().find(x => String(x.PaketID) === String(id)); if (!p) return;
+        const now = new Date().toISOString();
+        bsPaketList().push(Object.assign({}, p, { PaketID: bsId('PK'), Nama: (p.Nama || 'Paket soal') + ' (salinan)', Dibuat: now, Diubah: now }));
+        syncDB(); bsTab('paket'); bsToast('Paket diduplikat');
+    }
+    function bsPaketHapus(id) {
+        const p = bsPaketList().find(x => String(x.PaketID) === String(id)); if (!p) return;
+        Swal.fire({ icon: 'warning', title: 'Hapus paket soal?', text: `"${p.Nama || 'Paket soal'}" dihapus. Soal-soalnya tetap ada di Bank Soal.`, showCancelButton: true, confirmButtonText: 'Ya, hapus', cancelButtonText: 'Batal', confirmButtonColor: '#C44747' })
+            .then(r => { if (!r.isConfirmed) return; db.paketSoal = bsPaketList().filter(x => x !== p); syncDB(); bsTab('paket'); bsToast('Paket dihapus'); });
+    }
+
+    // ---------- Paket soal: editor ----------
+    function bsPaketNamaOtomatis() {
+        const p = bsPaket; if (!p || !p.namaOtomatis) return;
+        const kelas = p.Tingkat ? ' ' + p.Tingkat : '';
+        if (p.Jenis === 'PH') {
+            const kode = p.TPIDs.map(id => (bsTpById(id) || {}).code).filter(Boolean);
+            p.Nama = `Penilaian Harian${kode.length ? ' ' + kode.join(', ') : ''} · ${p.Mapel}${kelas}`;
+        } else p.Nama = `${BS_PENILAIAN[p.Jenis].n} ${bsCap(p.Semester)} · ${p.Mapel}${kelas}`;
+    }
+    function bsPaketTpSemester() { const p = bsPaket; return bsTpMapel(p.Mapel).filter(t => { const s = bsTpSemester(t); return !s || s === 'semua' || s === p.Semester; }); }
+    function bsPaketTPOtomatis() {
+        const p = bsPaket, tps = bsPaketTpSemester();
+        if (p.Jenis === 'PTS') p.TPIDs = tps.slice(0, Math.ceil(tps.length / 2)).map(t => t.id);
+        else if (p.Jenis === 'PAS') p.TPIDs = tps.map(t => t.id);
+        else p.TPIDs = p.TPIDs.filter(id => tps.some(t => t.id === id));
+    }
+    function bsPool(p) {
+        p = p || bsPaket;
+        return bsSoalList().filter(s => bsSama(s.Mapel, p.Mapel) && bsTingkatCocok(s.Tingkat, p.Tingkat) &&
+            (p.TPIDs.includes(String(s.TPID)) || (p.TanpaTP && !bsTpById(s.TPID))));
+    }
+    function bsPaketUbah(field, value, renderUlang) {
+        const p = bsPaket; if (!p) return;
+        p[field] = value; p.dirty = true;
+        if (field === 'Jenis' || field === 'Semester' || field === 'Mapel') {
+            if (field === 'Mapel') { p.TPIDs = []; p.TanpaTP = false; }
+            if (p.Jenis !== 'PH' || field === 'Mapel') bsPaketTPOtomatis();
+            if (field === 'Jenis' && p.Komposisi) {
+                if (value === 'PH') p.Komposisi = { PG: 10, PGK: 0, BS: 0, ISIAN: 5, URAIAN: 3 };
+                else p.Komposisi = { PG: 20, PGK: 0, BS: 5, ISIAN: 5, URAIAN: 5 };
+                p.Waktu = value === 'PH' ? '60 menit' : '90 menit';
+            }
+        }
+        if (field === 'Nama') p.namaOtomatis = false;
+        bsPaketNamaOtomatis();
+        if (renderUlang === false) { bsRenderPaketRingkas(); const n = bsEl('bs-pk-nama'); if (n && field !== 'Nama') n.value = p.Nama; }
+        else bsRenderPaket();
+    }
+    function bsPaketTP(id, on) {
+        const p = bsPaket;
+        if (id === '__tanpa') p.TanpaTP = on;
+        else { p.TPIDs = p.TPIDs.filter(x => x !== id); if (on) p.TPIDs.push(id); const urut = bsTpMapel(p.Mapel).map(t => t.id); p.TPIDs.sort((a, b) => urut.indexOf(a) - urut.indexOf(b)); }
+        p.dirty = true; bsPaketNamaOtomatis();
+        const n = bsEl('bs-pk-nama'); if (n) n.value = p.Nama;
+        bsRenderPaketRingkas();
+    }
+    function bsPaketKomp(k, v) { const n = Math.max(0, Math.min(200, parseInt(v, 10) || 0)); bsPaket.Komposisi[k] = n; bsPaket.dirty = true; bsRenderPaketRingkas(); }
+    function bsRenderPaket() {
+        const box = bsEl('bs-sub-paketedit'); if (!box || !bsPaket) return;
+        if (bsPaket.step === 1) bsRenderPaket1(box); else bsRenderPaket2(box);
+    }
+    function bsLangkah(step) {
+        const li = (n, t) => `<li class="${step === n ? 'on' : (step > n ? 'done' : '')}">${n} · ${t}${step > n ? ' ✓' : ''}</li>`;
+        return `<ol class="bs-steps" aria-label="Langkah">${li(1, 'Jenis &amp; TP')}${li(2, 'Susun soal')}${li(3, 'Cetak')}</ol>`;
+    }
+    function bsRenderPaket1(box) {
+        const p = bsPaket, mapelList = bsMapelList();
+        const tpsAll = bsTpMapel(p.Mapel), tpsSem = bsPaketTpSemester();
+        const poolDasar = bsSoalList().filter(s => bsSama(s.Mapel, p.Mapel) && bsTingkatCocok(s.Tingkat, p.Tingkat));
+        const nPerTP = {}; let nTanpa = 0;
+        poolDasar.forEach(s => { if (bsTpById(s.TPID)) nPerTP[s.TPID] = (nPerTP[s.TPID] || 0) + 1; else nTanpa++; });
+        const tpRow = (t, redup) => `<label class="bs-tprow${redup ? ' redup' : ''}"><input type="checkbox" ${p.TPIDs.includes(t.id) ? 'checked' : ''} onchange="bsPaketTP('${escapeHtml(t.id)}', this.checked)">
+            <span style="flex:1;min-width:0"><b>${escapeHtml(t.code || 'TP')}</b> · ${escapeHtml(t.desc)}${redup ? ` <i>(semester ${escapeHtml(bsTpSemester(t))})</i>` : ''}</span><span class="bs-tpcount">${nPerTP[t.id] || 0} soal</span></label>`;
+        const lain = tpsAll.filter(t => !tpsSem.includes(t));
+        const ketTP = p.Jenis === 'PTS' ? 'Untuk PTS, TP paruh pertama semester tercentang otomatis. Bisa diubah.'
+            : p.Jenis === 'PAS' ? 'Untuk PAS, semua TP semester ini tercentang otomatis. Bisa diubah.' : 'Centang TP yang baru selesai diajarkan.';
+        box.innerHTML = `<div class="card-custom mb-3"><div class="card-body d-flex flex-wrap justify-content-between align-items-end gap-3">
+                <div><a href="javascript:void(0)" class="small fw-semibold text-decoration-none" onclick="bsPaketKembali()">← Paket Soal</a>
+                <h5 class="fw-bold mb-0 mt-1" style="color: var(--navy-deep);">${p.PaketID ? 'Ubah paket soal' : 'Buat paket soal baru'}</h5></div>${bsLangkah(1)}</div></div>
+            <div class="ag-split">
+                <div class="ag-split-main ag-panel">
+                    <div class="card-custom"><div class="card-body ag-panel">
+                        <h6 class="fw-bold mb-0" style="color: var(--navy-deep);">Jenis penilaian</h6>
+                        <div class="bs-jeniscards">${Object.keys(BS_PENILAIAN).map(k => `<button type="button" class="bs-jeniscard${p.Jenis === k ? ' on' : ''}" aria-pressed="${p.Jenis === k}" onclick="bsPaketUbah('Jenis','${k}')"><b>${BS_PENILAIAN[k].n}</b><span>${BS_PENILAIAN[k].ket}</span></button>`).join('')}</div>
+                        <div class="bs-filters">
+                            <label class="ag-field">Mata pelajaran<select class="form-select" onchange="bsPaketUbah('Mapel', this.value)">${bsOptions(mapelList, p.Mapel, mapelList.length ? undefined : '-- Belum ada mapel --')}</select></label>
+                            <label class="ag-field">Kelas<select class="form-select" onchange="bsPaketUbah('Tingkat', this.value)">${bsOptions(bsTingkatList(), p.Tingkat, 'Semua kelas')}</select></label>
+                            <label class="ag-field">Semester<select class="form-select" onchange="bsPaketUbah('Semester', this.value)">${bsOptions([{ v: 'ganjil', l: 'Ganjil' }, { v: 'genap', l: 'Genap' }], p.Semester)}</select></label>
+                            <label class="ag-field">Tahun pelajaran<input type="text" class="form-control" value="${escapeHtml(p.TahunPelajaran)}" onchange="bsPaketUbah('TahunPelajaran', this.value.trim(), false)"></label>
+                        </div>
+                        <div class="bs-filters">
+                            <label class="ag-field" style="grid-column: span 2;">Nama paket<input type="text" class="form-control" id="bs-pk-nama" value="${escapeHtml(p.Nama)}" oninput="bsPaketUbah('Nama', this.value, false)"></label>
+                            <label class="ag-field">Tanggal<input type="date" class="form-control" value="${escapeHtml(p.Tanggal)}" onchange="bsPaketUbah('Tanggal', this.value, false)"></label>
+                            <label class="ag-field">Waktu<input type="text" class="form-control" value="${escapeHtml(p.Waktu)}" placeholder="60 menit" onchange="bsPaketUbah('Waktu', this.value.trim(), false)"></label>
+                        </div>
+                    </div></div>
+                    <div class="card-custom"><div class="card-body ag-panel" style="gap:10px">
+                        <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2"><h6 class="fw-bold mb-0" style="color: var(--navy-deep);">Tujuan Pembelajaran yang diujikan</h6><span class="small text-muted">${ketTP}</span></div>
+                        ${tpsAll.length ? tpsSem.map(t => tpRow(t, false)).join('') : `<div class="bs-warn">Belum ada TP untuk ${escapeHtml(p.Mapel || 'mapel ini')}. Tambahkan TP lewat tombol Bank TP di menu Data Nilai, atau centang "Soal tanpa TP" di bawah.</div>`}
+                        ${lain.length ? `<details><summary class="small fw-semibold" style="cursor:pointer">TP semester lain (${lain.length})</summary><div class="d-flex flex-column gap-2 mt-2">${lain.map(t => tpRow(t, true)).join('')}</div></details>` : ''}
+                        ${nTanpa ? `<label class="bs-tprow redup"><input type="checkbox" ${p.TanpaTP ? 'checked' : ''} onchange="bsPaketTP('__tanpa', this.checked)"><span style="flex:1">Soal tanpa TP</span><span class="bs-tpcount">${nTanpa} soal</span></label>` : ''}
+                    </div></div>
+                    <div class="card-custom"><div class="card-body ag-panel">
+                        <h6 class="fw-bold mb-0" style="color: var(--navy-deep);">Cara memilih soal</h6>
+                        <div class="bs-segs">
+                            <button type="button" class="bs-seg${p.Cara === 'otomatis' ? ' on' : ''}" aria-pressed="${p.Cara === 'otomatis'}" onclick="bsPaketUbah('Cara','otomatis')">Pilih otomatis</button>
+                            <button type="button" class="bs-seg${p.Cara === 'manual' ? ' on' : ''}" aria-pressed="${p.Cara === 'manual'}" onclick="bsPaketUbah('Cara','manual')">Pilih sendiri</button>
+                        </div>
+                        ${p.Cara === 'otomatis' ? `<p class="small text-muted mb-0">Isi jumlah soal per jenis. Aplikasi mengambil soal merata dari setiap TP dengan campuran mudah 30%, sedang 50%, sulit 20%.</p>
+                            <div class="bs-komp">${BS_JENIS.map(j => `<label class="ag-field">${escapeHtml(j.n)}<input type="number" min="0" max="200" class="form-control" value="${p.Komposisi[j.k] || 0}" oninput="bsPaketKomp('${j.k}', this.value)"></label>`).join('')}</div>
+                            <label class="ag-checkline"><input type="checkbox" ${p.Utamakan ? 'checked' : ''} onchange="bsPaket.Utamakan=this.checked"> Utamakan soal yang belum pernah dipakai di paket lain</label>`
+                : '<p class="small text-muted mb-0">Anda memilih soal sendiri di langkah berikutnya lewat tombol "Ambil dari bank".</p>'}
+                    </div></div>
+                </div>
+                <div class="ag-split-side"><div class="card-custom"><div class="card-body ag-panel" id="bs-pk-ringkas"></div></div></div>
+            </div>`;
+        bsRenderPaketRingkas();
+    }
+    function bsRenderPaketRingkas() {
+        const box = bsEl('bs-pk-ringkas'); if (!box || !bsPaket || bsPaket.step !== 1) return;
+        const p = bsPaket, pool = bsPool(p);
+        const minta = BS_JENIS.reduce((t, j) => t + (p.Komposisi[j.k] || 0), 0);
+        const skor = BS_JENIS.reduce((t, j) => t + (p.Komposisi[j.k] || 0) * j.skor, 0);
+        const kurang = p.Cara === 'otomatis' ? BS_JENIS.map(j => ({ j, minta: p.Komposisi[j.k] || 0, ada: pool.filter(s => s.Jenis === j.k).length })).filter(x => x.minta > x.ada) : [];
+        const adaTP = p.TPIDs.length || p.TanpaTP;
+        box.innerHTML = `<h6 class="fw-bold mb-0" style="color: var(--navy-deep);">Ringkasan</h6>
+            <div class="d-flex flex-column gap-1 small">
+                <div class="d-flex justify-content-between"><span class="text-muted">TP dipilih</span><b>${p.TPIDs.length}${p.TanpaTP ? ' + tanpa TP' : ''}</b></div>
+                <div class="d-flex justify-content-between"><span class="text-muted">Soal tersedia di TP ini</span><b>${pool.length}</b></div>
+                ${p.Cara === 'otomatis' ? `<div class="d-flex justify-content-between"><span class="text-muted">Soal diminta</span><b>${minta}</b></div>
+                <div class="d-flex justify-content-between"><span class="text-muted">Perkiraan skor maks.</span><b>${skor}</b></div>` : ''}
+            </div>
+            ${p.Cara === 'otomatis' ? `<div class="small fw-bold text-uppercase" style="color:#475569;letter-spacing:.04em">Target sebaran level</div>
+            <div class="bs-bar" aria-hidden="true"><div style="flex:30;background:#21865B"></div><div style="flex:50;background:#D6A84F"></div><div style="flex:20;background:#C44747"></div></div>
+            <div class="d-flex justify-content-between small fw-semibold" style="color:#334155"><span>Mudah 30%</span><span>Sedang 50%</span><span>Sulit 20%</span></div>` : ''}
+            ${!adaTP ? '<div class="bs-warn" role="status">Centang minimal satu TP.</div>' : ''}
+            ${kurang.map(x => `<div class="bs-warn" role="status"><b>${escapeHtml(x.j.n)} kurang ${x.minta - x.ada}.</b> Diminta ${x.minta}, tersedia ${x.ada}. Kurangi jumlahnya atau tambah soal dulu.</div>`).join('')}
+            <button type="button" class="ag-btn ag-btn-primary w-100" onclick="bsPaketLanjut()" ${adaTP ? '' : 'disabled'}>Lanjut: susun soal →</button>`;
+    }
+    function bsPilihOtomatis(p) {
+        const pool = bsPool(p), dipakai = bsPakaiMap(p.PaketID), hasil = [];
+        const urutTP = p.TPIDs.slice();
+        BS_JENIS.forEach(j => {
+            const n = Math.max(0, parseInt(p.Komposisi[j.k], 10) || 0); if (!n) return;
+            let cand = pool.filter(s => s.Jenis === j.k);
+            for (let i = cand.length - 1; i > 0; i--) { const r = Math.floor(Math.random() * (i + 1)); [cand[i], cand[r]] = [cand[r], cand[i]]; }
+            const target = { mudah: Math.round(n * 0.3), sulit: Math.round(n * 0.2) }; target.sedang = Math.max(0, n - target.mudah - target.sulit);
+            const pilih = [], perTP = {};
+            const ambil = (cocok, k) => {
+                for (let i = 0; i < k; i++) {
+                    const c = cand.filter(s => !pilih.includes(s) && cocok(s)); if (!c.length) return;
+                    c.sort((a, b) => ((perTP[a.TPID] || 0) - (perTP[b.TPID] || 0)) || (p.Utamakan ? ((dipakai[a.SoalID] ? 1 : 0) - (dipakai[b.SoalID] ? 1 : 0)) : 0));
+                    pilih.push(c[0]); perTP[c[0].TPID] = (perTP[c[0].TPID] || 0) + 1;
+                }
+            };
+            ['mudah', 'sedang', 'sulit'].forEach(g => ambil(s => bsGrup(s.Level) === g, target[g]));
+            ambil(() => true, n - pilih.length);
+            pilih.sort((a, b) => ((urutTP.indexOf(String(a.TPID)) + 1 || 999) - (urutTP.indexOf(String(b.TPID)) + 1 || 999)) || (parseInt(String(a.Level).slice(1), 10) - parseInt(String(b.Level).slice(1), 10)));
+            pilih.forEach(s => hasil.push(s.SoalID));
+        });
+        return hasil;
+    }
+    function bsPaketLanjut() {
+        const p = bsPaket;
+        if (!p.Mapel) return Swal.fire({ icon: 'warning', title: 'Pilih mata pelajaran' });
+        const lanjut = () => {
+            if (p.Cara === 'otomatis') {
+                p.SoalIDs = bsPilihOtomatis(p);
+                const minta = BS_JENIS.reduce((t, j) => t + (p.Komposisi[j.k] || 0), 0);
+                if (p.SoalIDs.length < minta) bsToast(`Terpilih ${p.SoalIDs.length} dari ${minta} soal karena soal yang tersedia kurang`, 'warning');
+            } else {
+                const pool = bsPool(p).map(s => s.SoalID);
+                p.SoalIDs = p.SoalIDs.filter(id => pool.includes(id));
+            }
+            p.step = 2; p.dirty = true; bsRenderPaket();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            if (p.Cara === 'manual' && !p.SoalIDs.length) setTimeout(() => bsPilihBuka(), 200);
+        };
+        if (p.Cara === 'otomatis' && p.SoalIDs.length) {
+            Swal.fire({ icon: 'question', title: 'Pilih ulang soal otomatis?', text: 'Susunan soal paket ini akan diganti dengan pilihan baru.', showDenyButton: true, showCancelButton: true, confirmButtonText: 'Ya, pilih ulang', denyButtonText: 'Pakai susunan lama', cancelButtonText: 'Batal' })
+                .then(r => { if (r.isConfirmed) lanjut(); else if (r.isDenied) { p.step = 2; bsRenderPaket(); } });
+        } else lanjut();
+    }
+    function bsPaketKembali() {
+        if (bsPaket && bsPaket.dirty && (bsPaket.PaketID || bsPaket.SoalIDs.length)) {
+            Swal.fire({ icon: 'question', title: 'Simpan perubahan paket?', showDenyButton: true, showCancelButton: true, confirmButtonText: 'Simpan', denyButtonText: 'Buang perubahan', cancelButtonText: 'Batal' })
+                .then(r => { if (r.isConfirmed) { if (bsPaketSimpan(true)) { bsPaket = null; bsTab('paket'); } } else if (r.isDenied) { bsPaket = null; bsTab('paket'); } });
+        } else { bsPaket = null; bsTab('paket'); }
+    }
+    function bsPaketSoalUrut(p) {
+        // Soal dikelompokkan per jenis sesuai urutan BS_JENIS; urutan di dalam jenis mengikuti SoalIDs
+        const peta = {}; bsSoalList().forEach(s => peta[s.SoalID] = s);
+        const items = p.SoalIDs.map(id => peta[id]).filter(Boolean);
+        return BS_JENIS.map(j => ({ j, soal: items.filter(s => s.Jenis === j.k) })).filter(g => g.soal.length);
+    }
+    function bsRenderPaket2(box) {
+        const p = bsPaket, grup = bsPaketSoalUrut(p), dipakai = bsPakaiMap(p.PaketID);
+        const semua = grup.flatMap(g => g.soal), skor = semua.reduce((t, s) => t + bsSkor(s), 0);
+        let no = 0;
+        const perTP = {}, perG = { mudah: 0, sedang: 0, sulit: 0 };
+        semua.forEach(s => { const k = bsTpKode(s) || 'Tanpa TP'; perTP[k] = (perTP[k] || 0) + 1; perG[bsGrup(s.Level)]++; });
+        const maxTP = Math.max(1, ...Object.values(perTP));
+        const huruf = 'ABCDEFG';
+        box.innerHTML = `<div class="card-custom mb-3"><div class="card-body d-flex flex-wrap justify-content-between align-items-end gap-3">
+                <div style="min-width:0"><a href="javascript:void(0)" class="small fw-semibold text-decoration-none" onclick="bsPaket.step=1; bsRenderPaket()">← Kembali ke jenis &amp; TP</a>
+                <h5 class="fw-bold mb-0 mt-1" style="color: var(--navy-deep);">${escapeHtml(p.Nama || 'Paket soal')}</h5>
+                <div class="small text-muted">${semua.length} soal · skor maks. ${skor}${p.Waktu ? ' · ' + escapeHtml(p.Waktu) : ''}</div></div>${bsLangkah(2)}</div></div>
+            <div class="ag-split">
+                <div class="ag-split-main"><div class="card-custom"><div class="card-body p-0">
+                    ${grup.length ? grup.map((g, gi) => `<div class="bs-sect-head"><h6>${huruf[gi]}. ${escapeHtml(g.j.n)} · ${g.soal.length} soal</h6>
+                        <button type="button" class="ag-btn" style="min-height:36px" onclick="bsPilihBuka('${g.j.k}')"><i class="bi bi-plus-lg"></i> Ambil dari bank</button></div>` +
+                        g.soal.map((s, si) => { no++; const pk = dipakai[s.SoalID], gr = bsGrup(s.Level), sid = escapeHtml(s.SoalID);
+                            return `<div class="bs-item"><div class="bs-item-no">${no}.</div><div class="bs-item-main">
+                                <div class="bs-item-q">${s.Bacaan ? '<i class="bi bi-book me-1" aria-label="Ada teks bacaan"></i>' : ''}${escapeHtml(bsPotong(s.Pertanyaan, 200))}</div>
+                                <div class="bs-item-meta"><span class="bs-tag">${escapeHtml(bsTpKode(s) || 'Tanpa TP')}</span><span class="bs-lv ${gr}">${bsGrupNama(gr)} · ${escapeHtml(s.Level)}</span>
+                                ${pk ? `<span class="bs-tag pakai" title="${escapeHtml(pk.join(', '))}">Pernah dipakai: ${escapeHtml(pk[0])}</span>` : ''}</div></div>
+                                <div class="bs-item-act">
+                                    <button type="button" class="ag-iconbtn" onclick="bsPaketGeser('${sid}',-1)" ${si === 0 ? 'disabled' : ''} aria-label="Naikkan soal ${no}" title="Naikkan"><i class="bi bi-arrow-up"></i></button>
+                                    <button type="button" class="ag-iconbtn" onclick="bsPaketGeser('${sid}',1)" ${si === g.soal.length - 1 ? 'disabled' : ''} aria-label="Turunkan soal ${no}" title="Turunkan"><i class="bi bi-arrow-down"></i></button>
+                                    <button type="button" class="ag-btn" style="min-height:38px" onclick="bsPaketTukar('${sid}')" title="Ganti dengan soal lain yang setara">Tukar</button>
+                                    <button type="button" class="ag-iconbtn ag-btn-danger-outline" onclick="bsPaketKeluar('${sid}')" aria-label="Keluarkan soal ${no} dari paket" title="Keluarkan dari paket"><i class="bi bi-x-lg"></i></button>
+                                </div></div>`; }).join('')).join('')
+                : `<div class="ag-empty"><i class="bi bi-inbox" aria-hidden="true"></i>Paket ini belum berisi soal.<div class="mt-2"><button type="button" class="ag-btn ag-btn-primary" onclick="bsPilihBuka()"><i class="bi bi-plus-lg"></i> Ambil dari bank</button></div></div>`}
+                    ${grup.length ? `<div class="p-3 border-top"><button type="button" class="ag-btn ag-btn-new" onclick="bsPilihBuka()"><i class="bi bi-plus-lg"></i> Ambil soal jenis lain dari bank</button></div>` : ''}
+                </div></div></div>
+                <div class="ag-split-side ag-panel">
+                    <div class="card-custom"><div class="card-body ag-panel" style="gap:10px">
+                        <h6 class="fw-bold mb-0" style="color: var(--navy-deep);">Sebaran soal</h6>
+                        ${Object.keys(perTP).map(k => `<div class="bs-tpbar"><span>${escapeHtml(k)}</span><div class="bs-bar"><div style="width:${Math.round(perTP[k] / maxTP * 100)}%"></div></div><span style="width:24px;text-align:right">${perTP[k]}</span></div>`).join('') || '<span class="small text-muted">Belum ada soal.</span>'}
+                        ${semua.length ? `<div class="bs-bar mt-1" aria-hidden="true"><div style="flex:${perG.mudah};background:#21865B"></div><div style="flex:${perG.sedang};background:#D6A84F"></div><div style="flex:${perG.sulit};background:#C44747"></div></div>
+                        <div class="d-flex justify-content-between small fw-semibold" style="color:#334155"><span>Mudah ${perG.mudah}</span><span>Sedang ${perG.sedang}</span><span>Sulit ${perG.sulit}</span></div>` : ''}
+                    </div></div>
+                    <div class="card-custom"><div class="card-body ag-panel" style="gap:10px">
+                        <h6 class="fw-bold mb-0" style="color: var(--navy-deep);">Pengaturan naskah</h6>
+                        <label class="ag-field">Petunjuk umum<textarea class="form-control" rows="3" oninput="bsPaket.Petunjuk=this.value; bsPaket.dirty=true">${escapeHtml(p.Petunjuk)}</textarea></label>
+                        <label class="ag-checkline"><input type="checkbox" ${p.DuaPaket ? 'checked' : ''} onchange="bsPaket.DuaPaket=this.checked; bsPaket.dirty=true; bsRenderPaket()"> Buat Paket A dan Paket B</label>
+                        ${p.DuaPaket ? `<div class="ps-4 d-flex flex-column gap-1">
+                            <span class="small text-muted">Paket A sesuai urutan di kiri. Paket B:</span>
+                            <label class="ag-checkline"><input type="checkbox" ${p.AcakSoal ? 'checked' : ''} onchange="bsPaket.AcakSoal=this.checked; bsPaket.dirty=true"> Acak urutan soal</label>
+                            <label class="ag-checkline"><input type="checkbox" ${p.AcakOpsi ? 'checked' : ''} onchange="bsPaket.AcakOpsi=this.checked; bsPaket.dirty=true"> Acak urutan pilihan jawaban</label></div>` : ''}
+                    </div></div>
+                    <div class="card-custom"><div class="card-body ag-panel" style="gap:8px">
+                        <button type="button" class="ag-btn ag-btn-primary w-100" onclick="bsPaketSimpan()"><i class="bi bi-save"></i> Simpan paket</button>
+                        <div class="small fw-bold text-uppercase mt-1" style="color:#475569;letter-spacing:.04em">3 · Cetak</div>
+                        <div class="d-grid gap-2" style="grid-template-columns: repeat(2, minmax(0,1fr));">
+                            <button type="button" class="ag-btn" onclick="bsCetakDariEditor('naskah')"><i class="bi bi-printer"></i> Naskah</button>
+                            <button type="button" class="ag-btn" onclick="bsCetakDariEditor('kunci')">Kunci &amp; skor</button>
+                            <button type="button" class="ag-btn" onclick="bsCetakDariEditor('kisi')">Kisi-kisi</button>
+                            <button type="button" class="ag-btn" onclick="bsCetakDariEditor('lj')">Lembar jawaban</button>
+                        </div>
+                        <span class="small text-muted">Pilih "Simpan sebagai PDF" di jendela cetak untuk menyimpan file.</span>
+                    </div></div>
+                </div>
+            </div>`;
+    }
+    function bsPaketGeser(id, arah) {
+        const p = bsPaket, s = bsSoalList().find(x => x.SoalID === id); if (!s) return;
+        const sama = p.SoalIDs.filter(x => { const t = bsSoalList().find(y => y.SoalID === x); return t && t.Jenis === s.Jenis; });
+        const i = sama.indexOf(id), j = i + arah; if (j < 0 || j >= sama.length) return;
+        const a = p.SoalIDs.indexOf(id), b = p.SoalIDs.indexOf(sama[j]);
+        [p.SoalIDs[a], p.SoalIDs[b]] = [p.SoalIDs[b], p.SoalIDs[a]];
+        p.dirty = true; bsRenderPaket();
+    }
+    function bsPaketKeluar(id) { const p = bsPaket; p.SoalIDs = p.SoalIDs.filter(x => x !== id); p.dirty = true; bsRenderPaket(); }
+    function bsPaketTukar(id) {
+        const p = bsPaket, s = bsSoalList().find(x => x.SoalID === id); if (!s) return;
+        const dipakai = bsPakaiMap(p.PaketID);
+        const cand = bsPool(p).filter(x => x.Jenis === s.Jenis && !p.SoalIDs.includes(x.SoalID));
+        if (!cand.length) return bsToast('Tidak ada soal pengganti dengan jenis yang sama di TP paket ini', 'info');
+        const nilai = x => (String(x.TPID) === String(s.TPID) ? 0 : 2) + (bsGrup(x.Level) === bsGrup(s.Level) ? 0 : 1) + (p.Utamakan && dipakai[x.SoalID] ? 0.5 : 0) + Math.random() * 0.1;
+        cand.sort((a, b) => nilai(a) - nilai(b));
+        p.SoalIDs[p.SoalIDs.indexOf(id)] = cand[0].SoalID;
+        p.dirty = true; bsRenderPaket();
+        bsToast('Soal ditukar');
+    }
+    function bsPilihBuka(jenis) {
+        const p = bsPaket; if (!p) return;
+        bsEl('bs-p-jenis').innerHTML = bsOptions(BS_JENIS.map(j => ({ v: j.k, l: j.n })), jenis || '', 'Semua jenis');
+        bsEl('bs-p-cari').value = '';
+        bsPilihRender();
+        bsModal('modalPilihSoal').show();
+    }
+    function bsPilihRender() {
+        const p = bsPaket, jenis = bsVal('bs-p-jenis'), cari = bsVal('bs-p-cari').trim().toLowerCase();
+        const dipakai = bsPakaiMap(p.PaketID);
+        const list = bsPool(p).filter(s => !p.SoalIDs.includes(s.SoalID) && (!jenis || s.Jenis === jenis) && (!cari || String(s.Pertanyaan).toLowerCase().includes(cari)));
+        bsEl('bs-p-info').textContent = `Soal ${p.Mapel}${p.Tingkat ? ' ' + p.Tingkat : ''} dari TP yang dipilih di langkah 1, yang belum ada di paket: ${list.length} soal.`;
+        bsEl('bs-p-list').innerHTML = list.length ? list.map(s => { const g = bsGrup(s.Level); return `<label class="bs-prev"><input type="checkbox" value="${escapeHtml(s.SoalID)}">
+            <span style="flex:1;min-width:0"><span class="d-block fw-semibold" style="font-size:.88rem">${escapeHtml(bsPotong(s.Pertanyaan, 180))}</span>
+            <span class="bs-item-meta"><span class="bs-tag">${escapeHtml(bsTpKode(s) || 'Tanpa TP')}</span><span class="bs-tag jenis">${escapeHtml(bsJenis(s.Jenis).n)}</span><span class="bs-lv ${g}">${bsGrupNama(g)} · ${escapeHtml(s.Level)}</span>${dipakai[s.SoalID] ? `<span class="bs-tag pakai">Pernah dipakai</span>` : ''}</span></span></label>`; }).join('')
+            : '<div class="ag-empty"><i class="bi bi-inbox" aria-hidden="true"></i>Tidak ada soal lain yang cocok. Tambah soal di Daftar Soal, atau centang TP lain di langkah 1.</div>';
+    }
+    function bsPilihTambahkan() {
+        const ids = [...document.querySelectorAll('#bs-p-list input[type=checkbox]:checked')].map(c => c.value);
+        bsModal('modalPilihSoal').hide();
+        if (!ids.length) return;
+        bsPaket.SoalIDs = bsPaket.SoalIDs.concat(ids.filter(id => !bsPaket.SoalIDs.includes(id)));
+        bsPaket.dirty = true; bsRenderPaket();
+        bsToast(ids.length + ' soal ditambahkan ke paket');
+    }
+    function bsPaketSimpan(diam) {
+        const p = bsPaket; if (!p) return false;
+        if (!p.SoalIDs.length) { Swal.fire({ icon: 'warning', title: 'Paket masih kosong', text: 'Tambahkan minimal satu soal ke paket.' }); return false; }
+        const now = new Date().toISOString();
+        const row = {
+            PaketID: p.PaketID || bsId('PK'), Nama: (p.Nama || '').trim() || 'Paket soal', Mapel: p.Mapel, Tingkat: p.Tingkat, Jenis: p.Jenis, Semester: p.Semester,
+            TahunPelajaran: p.TahunPelajaran, Tanggal: p.Tanggal, Waktu: p.Waktu, Petunjuk: p.Petunjuk, TPIDs: JSON.stringify(p.TPIDs), TanpaTP: p.TanpaTP ? '1' : '',
+            Komposisi: JSON.stringify(p.Komposisi), Cara: p.Cara, Utamakan: p.Utamakan ? '1' : '', SoalIDs: JSON.stringify(p.SoalIDs),
+            DuaPaket: p.DuaPaket ? '1' : '', AcakSoal: p.AcakSoal ? '1' : '', AcakOpsi: p.AcakOpsi ? '1' : '', Dibuat: p.Dibuat || now, Diubah: now
+        };
+        const lama = bsPaketList().find(x => String(x.PaketID) === String(row.PaketID));
+        if (lama) Object.assign(lama, row); else bsPaketList().push(row);
+        p.PaketID = row.PaketID; p.Dibuat = row.Dibuat; p.dirty = false;
+        syncDB();
+        bsEl('bs-tab-paket-n').textContent = String(bsPaketList().length);
+        if (!diam) bsToast('Paket soal tersimpan');
+        return true;
+    }
+    function bsCetakDariEditor(jenis) { if (bsPaketSimpan(true)) bsCetak(bsPaket.PaketID, jenis); }
+
+    // ---------- Cetak: naskah, kunci, kisi-kisi, lembar jawaban ----------
+    function bsRng(seedTeks) {
+        let h = 1779033703 ^ String(seedTeks).length;
+        for (let i = 0; i < String(seedTeks).length; i++) { h = Math.imul(h ^ String(seedTeks).charCodeAt(i), 3432918353); h = h << 13 | h >>> 19; }
+        let a = h >>> 0;
+        return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    }
+    function bsAcak(arr, rnd) { const a = arr.slice(); for (let i = a.length - 1; i > 0; i--) { const r = Math.floor(rnd() * (i + 1)); [a[i], a[r]] = [a[r], a[i]]; } return a; }
+    // Hasil: [{ j, soal: [{ s, no, opsi: [teks], kunci }] }] — kunci sudah disesuaikan dengan opsi yang diacak
+    function bsSusun(row, varian) {
+        const p = bsPaketDariRow(row), grup = bsPaketSoalUrut(p);
+        const acak = varian === 'B', rnd = bsRng(row.PaketID + '|' + varian);
+        let no = 0;
+        return grup.map(g => {
+            const list = acak && p.AcakSoal ? bsAcak(g.soal, rnd) : g.soal;
+            return {
+                j: g.j, soal: list.map(s => {
+                    no++;
+                    let opsi = bsOpsi(s).map((t, i) => ({ t, h: BS_HURUF[i] }));
+                    const pilihan = s.Jenis === 'PG' || s.Jenis === 'PGK';
+                    const rujukSilang = opsi.some(o => /\b(semua (jawaban|pilihan)?\s*(di atas)?\s*benar|[a-e] dan [a-e] benar|jawaban [a-e]\b)/i.test(o.t));
+                    if (acak && p.AcakOpsi && pilihan && !rujukSilang) opsi = bsAcak(opsi, rnd);
+                    const kAsli = bsKunciHuruf(s);
+                    const kunci = pilihan ? opsi.map((o, i) => kAsli.includes(o.h) ? BS_HURUF[i] : null).filter(Boolean).join(', ') : s.Kunci;
+                    return { s, no, opsi: opsi.map(o => o.t), kunci };
+                })
+            };
+        });
+    }
+    function bsKopHtml() {
+        const p = profilSekolah();
+        const alamat = [p.alamat, p.npsn ? 'NPSN ' + p.npsn : ''].filter(Boolean).join(' · ');
+        return `<div class="kop">${p.logo ? `<img src="${p.logo}" alt="">` : '<div class="kop-sp"></div>'}<div class="kop-t">
+            ${p.kop1 ? `<div class="k1">${escapeHtml(p.kop1.toUpperCase())}</div>` : ''}${p.kop2 ? `<div class="k1">${escapeHtml(p.kop2.toUpperCase())}</div>` : ''}
+            <div class="k2">${escapeHtml((p.sekolah || 'NAMA SEKOLAH').toUpperCase())}</div>
+            ${alamat ? `<div class="k3">${escapeHtml(alamat)}</div>` : ''}${p.kontak ? `<div class="k3">${escapeHtml(p.kontak)}</div>` : ''}
+        </div><div class="kop-sp"></div></div>`;
+    }
+    function bsJudulPenilaian(row) {
+        const j = BS_PENILAIAN[row.Jenis] || BS_PENILAIAN.PH;
+        return `${j.judul}${row.Jenis !== 'PH' && row.Semester ? ' ' + String(row.Semester).toUpperCase() : ''}`;
+    }
+    function bsKelasTeks(row) { return row.Tingkat ? String(row.Tingkat).replace(/^Kelas\s+/i, '') : '..........'; }
+    function bsIdentitasHtml(row, varian, dua) {
+        return `<table class="ident"><tr><td>Mata Pelajaran</td><td>: ${escapeHtml(row.Mapel || '')}</td><td>Nama</td><td>: ........................................</td></tr>
+            <tr><td>Kelas</td><td>: ${escapeHtml(bsKelasTeks(row))}</td><td>No. Absen</td><td>: ..........</td></tr>
+            <tr><td>Hari, Tanggal</td><td>: ${row.Tanggal ? escapeHtml(bsTglPanjang(row.Tanggal)) : '........................................'}</td><td>Waktu</td><td>: ${escapeHtml(row.Waktu || '..........')}</td></tr></table>
+            ${dua ? `<div class="paket">Paket ${varian}</div>` : ''}`;
+    }
+    function bsOpsiHtml(opsi) {
+        const pendek = opsi.every(o => o.length <= 22);
+        return `<div class="${pendek ? 'op2' : 'op1'}">${opsi.map((o, i) => `<div><span class="oh">${BS_HURUF[i].toLowerCase()}.</span> ${escapeHtml(o)}</div>`).join('')}</div>`;
+    }
+    function bsNaskahHtml(row, varian, dua) {
+        const susun = bsSusun(row, varian);
+        const huruf = 'ABCDEFG';
+        let html = `<div class="lembar">${bsKopHtml()}
+            <div class="judul">${escapeHtml(bsJudulPenilaian(row))}<br>TAHUN PELAJARAN ${escapeHtml(row.TahunPelajaran || '')}</div>
+            ${bsIdentitasHtml(row, varian, dua)}
+            ${row.Petunjuk ? `<div class="petunjuk"><b>Petunjuk:</b> ${escapeHtml(row.Petunjuk)}</div>` : ''}`;
+        susun.forEach((g, gi) => {
+            html += `<div class="sec-h">${huruf[gi]}. ${escapeHtml(g.j.petunjuk)}</div>`;
+            const lebar = g.j.k === 'URAIAN';
+            html += `<div class="${lebar ? 'kol1' : 'kol2'}">` + g.soal.map(x => {
+                const s = x.s;
+                let isi = s.Bacaan ? `<div class="bacaan">${escapeHtml(s.Bacaan)}</div>` : '';
+                if (g.j.k === 'BS') isi += `<div class="q"><span class="no">${x.no}.</span><span class="qt">( ..... ) ${escapeHtml(s.Pertanyaan)}</span></div>`;
+                else {
+                    let tanya = escapeHtml(s.Pertanyaan);
+                    if (g.j.k === 'ISIAN' && !/(\.\.\.|…|_{3,})/.test(s.Pertanyaan)) tanya += ' ........................';
+                    isi += `<div class="q"><span class="no">${x.no}.</span><span class="qt">${tanya}${(g.j.k === 'PG' || g.j.k === 'PGK') ? bsOpsiHtml(x.opsi) : ''}</span></div>`;
+                }
+                if (lebar) isi += '<div class="garis"></div><div class="garis"></div><div class="garis"></div>';
+                return `<div class="soal">${isi}</div>`;
+            }).join('') + '</div>';
+        });
+        return html + '<div class="selesai">— Selamat mengerjakan —</div></div>';
+    }
+    function bsKunciHtml(row, varian, dua) {
+        const susun = bsSusun(row, varian), huruf = 'ABCDEFG';
+        let total = 0;
+        let html = `<div class="lembar">${bsKopHtml()}<div class="judul">KUNCI JAWABAN DAN PEDOMAN PENSKORAN<br>${escapeHtml(bsJudulPenilaian(row))} · ${escapeHtml(row.Mapel || '')} · KELAS ${escapeHtml(bsKelasTeks(row).toUpperCase())}${dua ? ' · PAKET ' + varian : ''}</div>`;
+        susun.forEach((g, gi) => {
+            const adaBahas = g.soal.some(x => x.s.Pembahasan);
+            html += `<div class="sec-h">${huruf[gi]}. ${escapeHtml(g.j.n)}</div><table class="tbl"><thead><tr><th style="width:44px">No</th><th${g.j.k === 'URAIAN' ? '' : ' style="width:26%"'}>${g.j.k === 'URAIAN' ? 'Pedoman penskoran / jawaban yang diharapkan' : 'Kunci'}</th>${adaBahas && g.j.k !== 'URAIAN' ? '<th>Pembahasan</th>' : ''}<th style="width:56px">Skor</th></tr></thead><tbody>` +
+                g.soal.map(x => {
+                    const sk = bsSkor(x.s); total += sk;
+                    const k = g.j.k === 'BS' ? (x.kunci === 'B' ? 'B (Benar)' : x.kunci === 'S' ? 'S (Salah)' : '-')
+                        : g.j.k === 'PG' || g.j.k === 'PGK' ? (x.kunci ? x.kunci.toLowerCase() : '-') : (x.kunci || '-');
+                    return `<tr><td class="c">${x.no}</td><td style="white-space:pre-line">${escapeHtml(k)}${g.j.k === 'URAIAN' && x.s.Pembahasan ? '\n' + escapeHtml(x.s.Pembahasan) : ''}</td>${adaBahas && g.j.k !== 'URAIAN' ? `<td>${escapeHtml(x.s.Pembahasan || '')}</td>` : ''}<td class="c">${sk}</td></tr>`;
+                }).join('') + '</tbody></table>';
+        });
+        return html + `<p class="catatan"><b>Skor maksimal: ${total}.</b> Nilai = (jumlah skor yang diperoleh ÷ ${total}) × 100.</p></div>`;
+    }
+    function bsKisiHtml(row) {
+        const susun = bsSusun(row, 'A'), semua = susun.flatMap(g => g.soal.map(x => Object.assign({ j: g.j }, x)));
+        const prof = profilSekolah(), ttd = ttdTeks('Guru Mata Pelajaran');
+        const kelompok = [];
+        semua.forEach(x => {
+            const key = bsTpById(x.s.TPID) ? String(x.s.TPID) : (x.s.TPDesc ? 'L:' + x.s.TPDesc : '__');
+            let k = kelompok.find(g => g.key === key);
+            if (!k) { k = { key, kode: bsTpKode(x.s), desc: bsTpDesc(x.s) || '(Tanpa TP)', baris: [] }; kelompok.push(k); }
+            k.baris.push(x);
+        });
+        kelompok.forEach(k => k.baris.sort((a, b) => a.no - b.no));
+        const total = semua.reduce((t, x) => t + bsSkor(x.s), 0);
+        const bentuk = susun.map(g => g.j.s).join(', ');
+        let rows = '', n = 0;
+        kelompok.forEach(k => {
+            n++;
+            k.baris.forEach((x, i) => {
+                rows += `<tr>${i === 0 ? `<td class="c" rowspan="${k.baris.length}">${n}</td><td rowspan="${k.baris.length}">${k.kode ? '<b>' + escapeHtml(k.kode) + '</b> · ' : ''}${escapeHtml(bsCap(k.desc))}</td>` : ''}
+                    <td>${escapeHtml(x.s.Indikator || bsPotong(x.s.Pertanyaan, 110))}</td><td class="c">${escapeHtml(x.s.Level || '')}</td><td class="c">${escapeHtml(x.j.s)}</td><td class="c">${x.no}</td><td class="c">${bsSkor(x.s)}</td></tr>`;
+            });
+        });
+        return `<div class="lembar"><div class="judul">KISI-KISI ${escapeHtml(bsJudulPenilaian(row))}<br>TAHUN PELAJARAN ${escapeHtml(row.TahunPelajaran || '')}</div>
+            <table class="ident ident3"><tr><td>Satuan Pendidikan</td><td>: ${escapeHtml(prof.sekolah || '..........')}</td><td>Mata Pelajaran</td><td>: ${escapeHtml(row.Mapel || '')}</td><td>Kelas / Semester</td><td>: ${escapeHtml(bsKelasTeks(row))} / ${escapeHtml(bsCap(row.Semester))}</td></tr>
+            <tr><td>Jumlah Soal</td><td>: ${semua.length}</td><td>Bentuk Soal</td><td>: ${escapeHtml(bentuk)}</td><td>Alokasi Waktu</td><td>: ${escapeHtml(row.Waktu || '-')}</td></tr></table>
+            <table class="tbl"><thead><tr><th style="width:34px">No</th><th style="width:30%">Tujuan Pembelajaran</th><th>Indikator Soal</th><th style="width:52px">Level</th><th style="width:86px">Bentuk</th><th style="width:58px">No. Soal</th><th style="width:46px">Skor</th></tr></thead>
+            <tbody>${rows}<tr><td colspan="6" style="text-align:right"><b>Jumlah skor maksimal</b></td><td class="c"><b>${total}</b></td></tr></tbody></table>
+            <table class="ttd"><tr><td>Mengetahui,<br>${escapeHtml(ttd.jabatanKiri)}<br><br><br><br><b><u>${escapeHtml(ttd.namaKiri)}</u></b><br>${escapeHtml(ttd.nipKiri)}</td>
+            <td>${escapeHtml(ttd.tempatTanggal)}<br>${escapeHtml(ttd.jabatanKanan)}<br><br><br><br><b><u>${escapeHtml(ttd.namaKanan)}</u></b><br>${escapeHtml(ttd.nipKanan)}</td></tr></table></div>`;
+    }
+    function bsLjHtml(row, dua) {
+        const susun = bsSusun(row, 'A'), huruf = 'ABCDEFG';
+        let html = `<div class="lembar">${bsKopHtml()}<div class="judul">LEMBAR JAWABAN<br>${escapeHtml(bsJudulPenilaian(row))} · TAHUN PELAJARAN ${escapeHtml(row.TahunPelajaran || '')}</div>
+            <table class="ident"><tr><td>Nama</td><td>: ........................................</td><td>Mata Pelajaran</td><td>: ${escapeHtml(row.Mapel || '')}</td></tr>
+            <tr><td>Kelas / No. Absen</td><td>: .......... / ..........</td><td>${dua ? 'Paket' : 'Tanggal'}</td><td>: ${dua ? '<span class="bul">A</span> <span class="bul">B</span> (lingkari)' : (row.Tanggal ? escapeHtml(bsTglPanjang(row.Tanggal)) : '....................')}</td></tr></table>
+            <p class="catatan">${susun.some(g => g.j.k === 'PG' || g.j.k === 'PGK') ? 'Pilihan ganda: berilah tanda silang (X) pada huruf jawaban. ' : ''}${susun.some(g => g.j.k === 'PGK') ? 'PG Kompleks: silang semua jawaban yang benar. ' : ''}</p>`;
+        susun.forEach((g, gi) => {
+            html += `<div class="sec-h">${huruf[gi]}. ${escapeHtml(g.j.n)}</div>`;
+            if (g.j.k === 'PG' || g.j.k === 'PGK' || g.j.k === 'BS') {
+                const maxOp = Math.max(2, ...g.soal.map(x => x.opsi.length));
+                const pil = g.j.k === 'BS' ? ['B', 'S'] : BS_HURUF.slice(0, maxOp).map(h => h.toLowerCase());
+                html += '<div class="ljgrid">' + g.soal.map(x => `<div class="ljrow"><span class="no">${x.no}.</span>${pil.map(h => `<span class="bul">${h}</span>`).join('')}</div>`).join('') + '</div>';
+            } else if (g.j.k === 'ISIAN') {
+                html += '<div class="kol2">' + g.soal.map(x => `<div class="ljisi"><span class="no">${x.no}.</span><span class="garis-in"></span></div>`).join('') + '</div>';
+            } else {
+                html += g.soal.map(x => `<div class="soal"><div class="q"><span class="no">${x.no}.</span><span class="qt"></span></div><div class="garis"></div><div class="garis"></div><div class="garis"></div><div class="garis"></div></div>`).join('');
+            }
+        });
+        return html + '</div>';
+    }
+    function bsCetak(id, jenis) {
+        const row = bsPaketList().find(x => String(x.PaketID) === String(id)); if (!row) return;
+        const ids = bsArr(row.SoalIDs).filter(i => bsSoalList().some(s => s.SoalID === i));
+        if (!ids.length) return Swal.fire({ icon: 'info', title: 'Paket masih kosong', text: 'Tambahkan soal ke paket ini dulu.' });
+        const dua = row.DuaPaket === '1';
+        let body = '', judul = '', mendatar = false;
+        if (jenis === 'naskah') { body = bsNaskahHtml(row, 'A', dua) + (dua ? bsNaskahHtml(row, 'B', dua) : ''); judul = 'Naskah'; }
+        else if (jenis === 'kunci') { body = bsKunciHtml(row, 'A', dua) + (dua ? bsKunciHtml(row, 'B', dua) : ''); judul = 'Kunci'; }
+        else if (jenis === 'kisi') { body = bsKisiHtml(row); judul = 'Kisi-kisi'; mendatar = true; }
+        else { body = bsLjHtml(row, dua); judul = 'Lembar jawaban'; }
+        const docTitle = `${judul} ${row.Nama || 'Paket soal'}`.replace(/[\\/:*?"<>|]+/g, '-');
+        const html = `<!doctype html><html lang="id"><head><meta charset="utf-8"><title>${escapeHtml(docTitle)}</title><style>
+            @page { size: A4 ${mendatar ? 'landscape' : 'portrait'}; margin: 14mm 15mm; }
+            html, body { margin: 0; padding: 0; background: #fff; color: #000; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+            body { font-family: 'Times New Roman', Times, serif; font-size: 12pt; line-height: 1.4; }
+            .lembar { break-after: page; page-break-after: always; }
+            .lembar:last-child { break-after: auto; page-break-after: auto; }
+            .kop { display: flex; align-items: center; gap: 12px; border-bottom: 3px double #000; padding-bottom: 6px; margin-bottom: 8px; }
+            .kop img, .kop-sp { width: 62px; height: 62px; object-fit: contain; flex: 0 0 62px; }
+            .kop-t { flex: 1; text-align: center; line-height: 1.25; }
+            .kop .k1 { font-size: 11pt; font-weight: bold; } .kop .k2 { font-size: 15pt; font-weight: bold; } .kop .k3 { font-size: 9.5pt; }
+            .judul { text-align: center; font-weight: bold; font-size: 12.5pt; margin: 6px 0 10px; line-height: 1.35; }
+            .ident { width: 100%; border-collapse: collapse; font-size: 11pt; margin-bottom: 8px; }
+            .ident td { padding: 1px 4px; vertical-align: top; } .ident td:nth-child(odd) { white-space: nowrap; width: 1%; }
+            .paket { display: inline-block; border: 2px solid #000; font: bold 13pt Arial, sans-serif; padding: 2px 14px; margin-bottom: 8px; }
+            .petunjuk { border: 1px solid #000; padding: 5px 9px; font-size: 11pt; margin-bottom: 8px; }
+            .sec-h { font-weight: bold; margin: 12px 0 6px; break-after: avoid; page-break-after: avoid; }
+            .kol2 { column-count: 2; column-gap: 9mm; } .kol1 { }
+            .soal { break-inside: avoid; page-break-inside: avoid; margin-bottom: 8px; }
+            .q { display: flex; gap: 6px; } .q .no { flex: 0 0 auto; min-width: 22px; } .q .qt { flex: 1; min-width: 0; white-space: pre-line; }
+            .op2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 10px; margin-top: 2px; white-space: normal; }
+            .op1 { margin-top: 2px; white-space: normal; } .oh { display: inline-block; min-width: 18px; }
+            .bacaan { border: 1px solid #555; padding: 5px 8px; margin-bottom: 5px; font-size: 11pt; white-space: pre-line; }
+            .garis { border-bottom: 1px dotted #000; height: 22px; margin-left: 28px; }
+            .selesai { text-align: center; font-style: italic; margin-top: 14px; font-size: 11pt; }
+            .tbl { width: 100%; border-collapse: collapse; font-size: 11pt; margin-bottom: 6px; }
+            .tbl th, .tbl td { border: 1px solid #000; padding: 4px 6px; vertical-align: top; }
+            .tbl th { background: #EEF2F7; } .c { text-align: center; }
+            tr { break-inside: avoid; page-break-inside: avoid; }
+            .catatan { font-size: 11pt; margin: 6px 0; }
+            .ttd { width: 100%; margin-top: 18px; font-size: 11pt; } .ttd td { width: 50%; text-align: center; vertical-align: top; }
+            .ljgrid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px 12px; }
+            .ljrow { display: flex; align-items: center; gap: 6px; } .ljrow .no { min-width: 26px; text-align: right; }
+            .bul { display: inline-flex; width: 22px; height: 22px; border: 1px solid #000; border-radius: 50%; align-items: center; justify-content: center; font-size: 10pt; }
+            .ljisi { display: flex; gap: 6px; align-items: flex-end; margin-bottom: 10px; break-inside: avoid; } .ljisi .no { min-width: 26px; } .garis-in { flex: 1; border-bottom: 1px dotted #000; height: 20px; }
+            .ident3 td:nth-child(odd) { width: auto; }
+            img { max-width: 100%; }
+        </style></head><body>${body}</body></html>`;
+        const old = document.getElementById('bs-print-frame'); if (old) old.remove();
+        const frame = document.createElement('iframe');
+        frame.id = 'bs-print-frame'; frame.setAttribute('aria-hidden', 'true');
+        frame.style.cssText = 'position:fixed; right:0; bottom:0; width:0; height:0; border:0; visibility:hidden;';
+        document.body.appendChild(frame);
+        const fdoc = frame.contentWindow.document; fdoc.open(); fdoc.write(html); fdoc.close();
+        const prevTitle = document.title; document.title = docTitle;
+        setTimeout(() => {
+            try { frame.contentWindow.focus(); frame.contentWindow.print(); }
+            catch (e) { Swal.fire({ icon: 'error', title: 'Gagal membuka jendela cetak', text: String(e && e.message || e) }); }
+            finally { document.title = prevTitle; }
+        }, 300);
     }
