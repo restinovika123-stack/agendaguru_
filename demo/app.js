@@ -1629,11 +1629,9 @@ window.AGENDA_GURU_LOADED = true;
             const idx = db.subjects.indexOf(oldName);
             if (idx > -1) db.subjects[idx] = newName;
 
-            // Perbarui juga seluruh data Nilai, Jurnal, dan Jadwal yang sudah memakai nama lama,
+            // Perbarui juga seluruh data (Nilai, Pengolah Nilai, Jurnal, Jadwal, Bank TP, Bank Soal)
             // supaya riwayat data yang sudah diinput tidak terlepas dari mata pelajaran barunya.
-            db.grades.forEach(g => { if (g.Subject === oldName) g.Subject = newName; });
-            db.journal.forEach(j => { if (j.Subject === oldName) j.Subject = newName; });
-            db.schedule.forEach(s => { if (s.Subject === oldName) s.Subject = newName; });
+            gantiNamaDataMapel(oldName, newName);
 
             populateMapelSelects(); syncDB();
             renderManajemenMapelTable();
@@ -1647,25 +1645,111 @@ window.AGENDA_GURU_LOADED = true;
         });
     }
 
-    function deleteMapel(encodedName) {
+    // ===== Mapel & data yang terhubung =====
+    // Mapel yang dihapus tidak boleh muncul lagi di rapor/leger. Jika daftar mapel kosong (data lama),
+    // semua mapel dari data nilai tetap dipakai seperti sebelumnya.
+    function mapelTerdaftar(nama) { const s = db.subjects || []; return !s.length || s.includes(String(nama || '')); }
+    function mapelSama(a, b) { return String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase(); }
+
+    // Jumlah data yang terhubung ke satu mapel (dipakai di konfirmasi hapus)
+    function hitungDataMapel(nama) {
+        const sch = (db.schedule || []).filter(s => s.Subject === nama);
+        return {
+            nilai: (db.grades || []).filter(g => g.Subject === nama).length,
+            olah: (db.nilaiAkhir || []).filter(r => r.Subject === nama).length,
+            jurnal: (db.journal || []).filter(j => j.Subject === nama).length,
+            jadwal: sch.length,
+            tp: (db.tpBank || []).filter(t => t && mapelSama(t.subject, nama)).length,
+            soal: (db.bankSoal || []).filter(s => s && mapelSama(s.Mapel, nama)).length,
+            paket: (db.paketSoal || []).filter(p => p && mapelSama(p.Mapel, nama)).length
+        };
+    }
+
+    function hapusDataMapel(nama) {
+        const idJadwal = (db.schedule || []).filter(s => s.Subject === nama).map(s => String(s.RecordID));
+        db.subjects = (db.subjects || []).filter(m => m !== nama);
+        db.grades = (db.grades || []).filter(g => g.Subject !== nama);
+        db.nilaiAkhir = (db.nilaiAkhir || []).filter(r => r.Subject !== nama);
+        db.journal = (db.journal || []).filter(j => j.Subject !== nama);
+        db.schedule = (db.schedule || []).filter(s => s.Subject !== nama);
+        db.jadwalGuru = (db.jadwalGuru || []).filter(x => idJadwal.indexOf(String(x.RecordID)) < 0);
+        // Bank TP: hanya TP mapel ini yang dihapus
+        db.tpBank = (db.tpBank || []).filter(t => !(t && mapelSama(t.subject, nama)));
+        const soalHapus = (db.bankSoal || []).filter(s => s && mapelSama(s.Mapel, nama)).map(s => String(s.SoalID));
+        db.bankSoal = (db.bankSoal || []).filter(s => !(s && mapelSama(s.Mapel, nama)));
+        db.paketSoal = (db.paketSoal || []).filter(p => !(p && mapelSama(p.Mapel, nama)));
+        if (soalHapus.length && db.paketSoal.length) {
+            db.paketSoal.forEach(p => {
+                try { const ids = JSON.parse(p.SoalIDs || '[]'); const sisa = ids.filter(id => soalHapus.indexOf(String(id)) < 0); if (sisa.length !== ids.length) p.SoalIDs = JSON.stringify(sisa); } catch (e) { }
+            });
+        }
+        if (db.config) {
+            if (db.config.cpData) delete db.config.cpData[nama];
+            if (db.config.kelompokMapel) delete db.config.kelompokMapel[nama];
+        }
+    }
+
+    function gantiNamaDataMapel(lama, baru) {
+        (db.grades || []).forEach(g => { if (g.Subject === lama) g.Subject = baru; });
+        (db.journal || []).forEach(j => { if (j.Subject === lama) j.Subject = baru; });
+        (db.schedule || []).forEach(s => { if (s.Subject === lama) s.Subject = baru; });
+        (db.nilaiAkhir || []).forEach(r => { if (r.Subject === lama) r.Subject = baru; });
+        (db.tpBank || []).forEach(t => { if (t && t.subject === lama) t.subject = baru; });
+        (db.bankSoal || []).forEach(s => { if (s && s.Mapel === lama) s.Mapel = baru; });
+        (db.paketSoal || []).forEach(p => { if (p && p.Mapel === lama) p.Mapel = baru; });
+        ['cpData', 'kelompokMapel'].forEach(k => {
+            const o = db.config && db.config[k];
+            if (o && Object.prototype.hasOwnProperty.call(o, lama)) { if (!(baru in o)) o[baru] = o[lama]; delete o[lama]; }
+        });
+    }
+
+    // Mapel yang sudah tidak ada di daftar tetapi datanya masih tersimpan (terhapus sebelum perbaikan ini)
+    function mapelTertinggal() {
+        if (!(db.subjects || []).length) return [];
+        const set = [];
+        [db.grades, db.nilaiAkhir, db.journal, db.schedule].forEach(arr => (arr || []).forEach(r => {
+            const m = r && r.Subject;
+            if (m && !db.subjects.includes(m) && set.indexOf(m) < 0) set.push(m);
+        }));
+        return set;
+    }
+
+    function deleteMapel(encodedName, tertinggal) {
         const name = decodeURIComponent(encodedName);
-        const usageCount = db.grades.filter(g => g.Subject === name).length
-            + db.journal.filter(j => j.Subject === name).length
-            + db.schedule.filter(s => s.Subject === name).length;
-        const warningText = usageCount > 0
-            ? `Mata pelajaran ini masih dipakai di ${usageCount} data Nilai/Jurnal/Jadwal. Data tersebut TIDAK akan terhapus, hanya mata pelajarannya yang tidak akan muncul lagi di pilihan dropdown.`
-            : 'Mata pelajaran ini akan dihapus dari daftar.';
+        const c = hitungDataMapel(name);
+        const rincian = [
+            [c.nilai, 'data Nilai (formatif, PTS, PAS)'], [c.olah, 'hasil Pengolah Nilai'], [c.jurnal, 'catatan Jurnal Harian'],
+            [c.jadwal, 'jadwal pelajaran'], [c.tp, 'Tujuan Pembelajaran (Bank TP)'], [c.soal, 'soal di Bank Soal'], [c.paket, 'paket soal']
+        ].filter(x => x[0] > 0);
+        const ada = rincian.length > 0;
+        const html = ada
+            ? `<div class="text-start" style="font-size:.92rem">
+                 <p class="mb-2">Semua data mata pelajaran ini <b>ikut terhapus</b> dan <b>tidak muncul lagi di rapor</b>:</p>
+                 <ul class="mb-2">${rincian.map(x => `<li><b>${x[0]}</b> ${x[1]}</li>`).join('')}</ul>
+                 <p class="mb-2 text-danger fw-semibold">Data yang terhapus tidak bisa dikembalikan.</p>
+                 <button type="button" class="btn btn-sm btn-outline-secondary" onclick="downloadLocalBackup()"><i class="bi bi-download"></i> Unduh cadangan dulu (opsional)</button>
+               </div>`
+            : (tertinggal ? 'Data mata pelajaran ini sudah tidak ada.' : 'Mata pelajaran ini belum dipakai di data mana pun dan akan dihapus dari daftar.');
 
         Swal.fire({
-            title: `Hapus "${escapeHtml(name)}"?`, text: warningText, icon: 'warning',
-            showCancelButton: true, confirmButtonColor: '#C44747', confirmButtonText: 'Ya, Hapus!', cancelButtonText: 'Batal'
+            title: tertinggal ? `Hapus data "${escapeHtml(name)}"?` : `Hapus "${escapeHtml(name)}"?`, html, icon: 'warning',
+            input: ada ? 'checkbox' : undefined, inputValue: 0,
+            inputPlaceholder: 'Saya mengerti, hapus mapel beserta seluruh datanya',
+            inputValidator: ada ? (v => v ? undefined : 'Centang dulu kotak persetujuan.') : undefined,
+            showCancelButton: true, confirmButtonColor: '#C44747', confirmButtonText: 'Ya, Hapus', cancelButtonText: 'Batal'
         }).then((result) => {
-            if (result.isConfirmed) {
-                db.subjects = db.subjects.filter(m => m !== name);
-                populateMapelSelects(); syncDB();
-                renderManajemenMapelTable();
-                Swal.fire('Terhapus!', `Mata Pelajaran "${name}" berhasil dihapus.`, 'success');
-            }
+            if (!result.isConfirmed) return;
+            hapusDataMapel(name);
+            populateMapelSelects(); syncDB();
+            renderManajemenMapelTable();
+            ['nilai', 'jurnal', 'jadwal', 'rapor', 'pengolah', 'banksoal'].forEach(v => {
+                if (!document.getElementById('view-' + v)?.classList.contains('active')) return;
+                try {
+                    if (v === 'nilai') loadNilaiData(); else if (v === 'jurnal') renderJurnal(); else if (v === 'jadwal') renderSchedule();
+                    else if (v === 'banksoal') renderBankSoal(); else switchView(v);
+                } catch (e) { }
+            });
+            Swal.fire('Terhapus!', `Mata pelajaran "${name}"${ada ? ' beserta seluruh datanya' : ''} sudah dihapus.`, 'success');
         });
     }
 
@@ -4519,7 +4603,7 @@ window.AGENDA_GURU_LOADED = true;
                 jabatan: 'Wali Kelas'
             });
             // Detail pengolahan
-            const recs = (db.nilaiAkhir || []).filter(r => String(r.ClassID) === String(cid) && String(r.Semester || '').toLowerCase() === sem && pnSameTapel(r.TahunPelajaran, tapel));
+            const recs = (db.nilaiAkhir || []).filter(r => String(r.ClassID) === String(cid) && String(r.Semester || '').toLowerCase() === sem && pnSameTapel(r.TahunPelajaran, tapel) && mapelTerdaftar(r.Subject));
             const det = [];
             recs.forEach(rec => {
                 let s = PN_DEFAULT; try { s = Object.assign({}, PN_DEFAULT, JSON.parse(rec.Pengaturan || '{}')); } catch (e) { }
@@ -5959,7 +6043,7 @@ window.AGENDA_GURU_LOADED = true;
     async function aturKelompokMapel() {
         const cid = document.getElementById('rapor-kelas')?.value;
         const daftar = [...(db.subjects || [])];
-        db.grades.filter(g => !cid || String(g.ClassID) === String(cid)).forEach(g => { if (g.Subject && !daftar.includes(g.Subject)) daftar.push(g.Subject); });
+        db.grades.filter(g => !cid || String(g.ClassID) === String(cid)).forEach(g => { if (g.Subject && !daftar.includes(g.Subject) && mapelTerdaftar(g.Subject)) daftar.push(g.Subject); });
         if (!daftar.length) return Swal.fire('Belum ada mata pelajaran', 'Tambahkan mata pelajaran di menu Manajemen Kelas › Mata Pelajaran terlebih dahulu.', 'info');
         const atur = (db.config && db.config.kelompokMapel) || {};
         const baris = daftar.map((m, i) => {
@@ -6013,7 +6097,8 @@ window.AGENDA_GURU_LOADED = true;
         }
 
         db.grades.filter(g => String(g.ClassID) === String(cid)).forEach(g => {
-            if (g.Subject && !subjectList.includes(g.Subject)) subjectList.push(g.Subject);
+            // Mapel yang sudah dihapus dari daftar tidak dimunculkan lagi di rapor
+            if (g.Subject && !subjectList.includes(g.Subject) && mapelTerdaftar(g.Subject)) subjectList.push(g.Subject);
         });
 
         let results = [];
@@ -8679,6 +8764,14 @@ window.AGENDA_GURU_LOADED = true;
                 </td>
             </tr>`;
         });
+        const sisa = mapelTertinggal();
+        if (sisa.length) {
+            html += `<tr><td colspan="4" class="py-3" style="background:#FFF8E6">
+                <div class="fw-semibold mb-1"><i class="bi bi-exclamation-triangle text-warning"></i> Data mapel yang sudah dihapus masih tersimpan</div>
+                <div class="small text-muted mb-2">Mapel ini tidak ada lagi di daftar, tetapi nilainya masih tersimpan dari sebelum pembaruan aplikasi. Hapus datanya agar benar-benar bersih.</div>
+                <div class="d-flex flex-wrap gap-2">${sisa.map(m => `<button class="btn btn-sm btn-outline-danger" onclick="deleteMapel('${encodeURIComponent(m)}', true)"><i class="bi bi-trash"></i> ${escapeHtml(m)}</button>`).join('')}</div>
+            </td></tr>`;
+        }
         tbody.innerHTML = html;
     }
 
@@ -8702,9 +8795,7 @@ window.AGENDA_GURU_LOADED = true;
             if (idx > -1) db.subjects[idx] = mapelName;
 
             // Perbarui data yang terhubung ke mapel ini
-            db.grades.forEach(g => { if (g.Subject === oldName) g.Subject = mapelName; });
-            db.journal.forEach(j => { if (j.Subject === oldName) j.Subject = mapelName; });
-            db.schedule.forEach(s => { if (s.Subject === oldName) s.Subject = mapelName; });
+            gantiNamaDataMapel(oldName, mapelName);
 
             cancelEditManajemenMapel();
             populateMapelSelects();
@@ -8715,7 +8806,6 @@ window.AGENDA_GURU_LOADED = true;
             if (document.getElementById('view-nilai').classList.contains('active')) loadNilaiData();
             if (document.getElementById('view-jurnal').classList.contains('active')) renderJurnal();
             if (document.getElementById('view-jadwal').classList.contains('active')) renderSchedule();
-            renderManajemenSchedule();
 
             Swal.fire('Tersimpan', `Mata Pelajaran berhasil diubah menjadi "${mapelName}".`, 'success');
         } else {
@@ -9620,7 +9710,7 @@ window.AGENDA_GURU_LOADED = true;
         if (curK && db.classes.some(c => String(c.ClassID) === String(curK))) elK.value = curK;
         else if (db.classes.length === 1) elK.value = db.classes[0].ClassID;
         const subjects = [...(db.subjects || [])];
-        db.grades.forEach(g => { if (g.Subject && !subjects.includes(g.Subject)) subjects.push(g.Subject); });
+        db.grades.forEach(g => { if (g.Subject && !subjects.includes(g.Subject) && mapelTerdaftar(g.Subject)) subjects.push(g.Subject); });
         elM.innerHTML = '<option value="">-- Pilih Mapel --</option>' + subjects.map(m => `<option value="${escapeHtml(m)}">${escapeHtml(m)}</option>`).join('');
         if (curM && subjects.includes(curM)) elM.value = curM;
         if (!pnSemesterTouched) {
@@ -9947,7 +10037,7 @@ window.AGENDA_GURU_LOADED = true;
 
         const olah = header('DETAIL PENGOLAHAN NILAI');
         olah.push(['Mata Pelajaran', 'No', 'Nama Siswa', 'Harian', 'PTS', 'PAS', 'Hadir (%)', 'Nilai Mentah', 'Nilai Akhir', 'Bobot (H/PTS/PAS/Hadir)', 'KKM', 'Penyesuaian']);
-        const recs = (db.nilaiAkhir || []).filter(r => String(r.ClassID) === String(cid) && String(r.Semester || '').toLowerCase() === sem && pnSameTapel(r.TahunPelajaran, tapel));
+        const recs = (db.nilaiAkhir || []).filter(r => String(r.ClassID) === String(cid) && String(r.Semester || '').toLowerCase() === sem && pnSameTapel(r.TahunPelajaran, tapel) && mapelTerdaftar(r.Subject));
         if (recs.length === 0) olah.push(['Belum ada mapel yang disimpan dari menu Pengolah Nilai. Nilai di leger memakai rata-rata biasa.']);
         recs.forEach(rec => {
             let s = PN_DEFAULT; try { s = Object.assign({}, PN_DEFAULT, JSON.parse(rec.Pengaturan || '{}')); } catch (e) { }
