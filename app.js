@@ -10147,6 +10147,8 @@ gQIDAQAB
 -----END PUBLIC KEY-----`;
     const LICENSE_CACHE_KEY = 'agendaGuru_license';
     const LICENSE_SUPPORT_WA = '6285788408882';
+    // Samakan dengan tautan "Minta via WhatsApp" di Index.html dan waText di Code.gs
+    const PESAN_MINTA_LISENSI = 'Halo Admin, saya ingin meminta Kode Lisensi AgendaGuru.\n\nNama: \nSekolah: \n\nBukti pembayaran saya lampirkan setelah pesan ini.';
     const LICENSE_KEY_RE = /^AG-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
 
     function normalizeLicenseKey(v) {
@@ -10219,7 +10221,7 @@ gQIDAQAB
                 <button id="ag-license-btn" type="button" class="btn btn-primary w-100 fw-bold">Aktifkan</button>` :
                 (reason === 'upgrade' ? `<a href="https://agendaguru-id.vercel.app/#kendala" target="_blank" rel="noopener" class="btn btn-primary w-100 fw-bold mt-3">Buka Panduan Pembaruan</a>` :
                     `<button type="button" class="btn btn-primary w-100 fw-bold mt-3" onclick="location.reload()">Muat Ulang</button>`)}
-                <a href="https://wa.me/${LICENSE_SUPPORT_WA}?text=${encodeURIComponent('Halo, saya butuh bantuan lisensi AgendaGuru')}" target="_blank" rel="noopener" class="btn btn-outline-success w-100 mt-2">💬 Hubungi Penjual (WhatsApp)</a>
+                <a href="https://wa.me/${LICENSE_SUPPORT_WA}?text=${encodeURIComponent(reason === 'missing' ? PESAN_MINTA_LISENSI : 'Halo, saya butuh bantuan lisensi AgendaGuru')}" target="_blank" rel="noopener" class="btn btn-outline-success w-100 mt-2">💬 Hubungi Penjual (WhatsApp)</a>
                 <button id="ag-license-logout" type="button" class="btn btn-link w-100 text-secondary mt-1">Keluar Akun</button>
                 <p style="color:#5E6C84;font-size:12px;margin:10px 0 0">Data Anda tetap aman di Google Spreadsheet milik Anda.</p>
             </div>`;

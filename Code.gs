@@ -350,13 +350,13 @@ function doGet(e) {
   const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   // Pemberitahuan kode lisensi hanya untuk Spreadsheet yang belum berlisensi
   const belumBerlisensi = !PropertiesService.getScriptProperties().getProperty('LICENSE_KEY');
-  const waText = 'Halo, saya sudah memasang AgendaGuru dan ingin meminta Kode Lisensi.\nNama: \nEmail Google: ';
+  const waText = 'Halo Admin, saya ingin meminta Kode Lisensi AgendaGuru.\n\nNama: \nSekolah: \n\nBukti pembayaran saya lampirkan setelah pesan ini.';
   const waUrl = 'https://wa.me/' + SUPPORT_WA + '?text=' + encodeURIComponent(waText);
   const noticeLisensi = belumBerlisensi
     ? '<div class="lic">' +
       '<div class="lic-title">🔑 Siapkan Kode Lisensi</div>' +
       '<p>Saat membuat akun, aplikasi akan meminta <b>Kode Lisensi</b> (format <code>AG-XXXX-XXXX-XXXX</code>). ' +
-      'Belum punya atau belum menerima kodenya? Minta ke penjual lewat WhatsApp.</p>' +
+      'Belum punya atau belum menerima kodenya? Minta ke penjual lewat WhatsApp: isi nama dan sekolah, lalu kirim foto bukti pembayaran.</p>' +
       '<a class="btn-wa" href="' + esc(waUrl) + '" target="_blank" rel="noopener">💬 Minta Kode Lisensi via WhatsApp</a>' +
       '</div>'
     : '';
