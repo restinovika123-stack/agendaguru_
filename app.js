@@ -3022,6 +3022,51 @@ window.AGENDA_GURU_LOADED = true;
         </div>`;
     }
 
+    // --- Pilihan TP dari Bank TP untuk formulir penilaian (isi materi tidak perlu diketik ulang) ---
+    // Yang disimpan tetap teks materinya saja (Cakupan), jadi struktur data nilai tidak berubah.
+    function nilaiTpOpsiHtml(mapel, sem, terpilih) {
+        ensureTPBank();
+        const cari = String(terpilih || '').trim().toLowerCase(), nama = { ganjil: 'Semester Ganjil', genap: 'Semester Genap', semua: 'Semua semester' };
+        const tps = db.tpBank.filter(t => t && t.desc && tpCocokMapel(t, mapel));
+        if (!tps.length) return '';
+        let ada = false;
+        const grup = [sem, 'semua', sem === 'ganjil' ? 'genap' : 'ganjil'].map(g => {
+            const isi = tps.filter(t => bsTpSemester(t) === g); if (!isi.length) return '';
+            return `<optgroup label="${nama[g]}">` + isi.map(t => {
+                const teks = bsCap(String(t.desc).trim()), on = !ada && teks.toLowerCase() === cari; if (on) ada = true;
+                return `<option value="${escapeHtml(teks)}" title="${escapeHtml(teks)}"${on ? ' selected' : ''}>${escapeHtml((t.code ? t.code + ' – ' : '') + bsPotong(teks, 110))}</option>`;
+            }).join('') + '</optgroup>';
+        }).join('');
+        return `<option value=""${ada ? '' : ' selected'}>— Pilih TP, atau tulis sendiri di kolom materi —</option>` + grup;
+    }
+    function nilaiTpFieldHtml(ctx, inputId, materi) {
+        const opsi = nilaiTpOpsiHtml(ctx.mapel, ctx.sem, materi);
+        return `<div class="ag-tpfield"><div class="ag-tphead"><label for="${inputId}-tp">Ambil dari Bank TP</label>
+                <button type="button" class="ag-linkbtn" onclick="openBankTPModal(nilaiCtx().mapel)"><i class="bi bi-collection"></i> Kelola Bank TP</button></div>
+            <select id="${inputId}-tp" class="form-select ag-tpsel" data-untuk="${inputId}" onchange="nilaiTpPilih(this)"${opsi ? '' : ' disabled'}>${opsi || '<option value="">Belum ada TP untuk mapel ini. Isi lewat Kelola Bank TP.</option>'}</select></div>`;
+    }
+    function nilaiTpPilih(sel) {
+        const inp = document.getElementById(sel.dataset.untuk); if (!inp || !sel.value) return;
+        inp.value = sel.value;
+        inp.dispatchEvent(new Event('change'));   // formulir ubah penilaian langsung menyimpan
+    }
+    // Materi diketik sendiri: pilihan TP mengikuti (kosong bila teksnya bukan dari Bank TP).
+    function nilaiTpCocokkan(inp) {
+        const sel = document.getElementById(inp.id + '-tp'); if (!sel) return;
+        const v = inp.value.trim().toLowerCase();
+        sel.selectedIndex = Math.max(0, [...sel.options].findIndex(o => o.value && o.value.toLowerCase() === v));
+    }
+    // Bank TP berubah: perbarui pilihannya saja, tanggal/materi yang sedang diketik tidak hilang.
+    function nilaiTpSegarkan() {
+        const ctx = nilaiCtx();
+        document.querySelectorAll('#container-table-nilai .ag-tpsel').forEach(sel => {
+            const opsi = nilaiTpOpsiHtml(ctx.mapel, ctx.sem, document.getElementById(sel.dataset.untuk)?.value);
+            sel.disabled = !opsi;
+            sel.innerHTML = opsi || '<option value="">Belum ada TP untuk mapel ini. Isi lewat Kelola Bank TP.</option>';
+        });
+    }
+    function nilaiFokusMateri(id) { const sel = document.getElementById(id + '-tp'); (sel && !sel.disabled ? sel : document.getElementById(id))?.focus(); }
+
     function renderNilaiHarian(ctx) {
         const box = document.getElementById('container-table-nilai'), daftar = nilaiDaftar(ctx), kkm = nilaiKKM();
         let pos = nilaiCari(daftar);
@@ -3045,7 +3090,8 @@ window.AGENDA_GURU_LOADED = true;
             html += `<div class="ag-newform">
                 <div class="ag-newform-title">${daftar.length ? 'Penilaian baru' : 'Belum ada penilaian harian di semester ini. Buat yang pertama:'}</div>
                 <label>Tanggal<input type="date" id="nilai-baru-tgl" value="${agTglHariIni()}"></label>
-                <label class="ag-grow">Materi / tujuan pembelajaran<input type="text" id="nilai-baru-materi" placeholder="Contoh: Pecahan sederhana" onkeydown="if(event.key==='Enter'){event.preventDefault();nilaiBuatBaru();}"></label>
+                ${nilaiTpFieldHtml(ctx, 'nilai-baru-materi', '')}
+                <label class="ag-grow">Materi / tujuan pembelajaran<input type="text" id="nilai-baru-materi" oninput="nilaiTpCocokkan(this)" placeholder="Contoh: Pecahan sederhana" onkeydown="if(event.key==='Enter'){event.preventDefault();nilaiBuatBaru();}"></label>
                 <button type="button" class="ag-btn ag-btn-primary" onclick="nilaiBuatBaru()">Buat dan mulai isi</button>
                 ${daftar.length ? '<button type="button" class="ag-btn" onclick="nilaiToggleBaru()">Batal</button>' : ''}
             </div>`;
@@ -3071,7 +3117,8 @@ window.AGENDA_GURU_LOADED = true;
             const d = nilaiBaca(nilaiRecHarian(ctx, cur.m));
             html += `<details class="ag-detailbox"${nilaiDetailBuka ? ' open' : ''} ontoggle="nilaiDetailBuka=this.open"><summary><i class="bi bi-pencil-square"></i> Ubah tanggal, materi, atau hapus penilaian ini</summary><div class="ag-detail">
                 <label>Tanggal<input type="date" value="${cur.tgl}" onchange="nilaiUbahTanggal(this.value)"></label>
-                <label class="ag-grow">Materi / tujuan pembelajaran<input type="text" value="${escapeHtml(cur.materi)}" placeholder="Contoh: Pecahan sederhana" onchange="nilaiUbahMateri(this.value)"></label>
+                ${nilaiTpFieldHtml(ctx, 'nilai-ubah-materi', cur.materi)}
+                <label class="ag-grow">Materi / tujuan pembelajaran<input type="text" id="nilai-ubah-materi" oninput="nilaiTpCocokkan(this)" value="${escapeHtml(cur.materi)}" placeholder="Contoh: Pecahan sederhana" onchange="nilaiUbahMateri(this.value)"></label>
                 <button type="button" class="ag-btn ag-btn-danger-outline" onclick="nilaiHapusPenilaian()"><i class="bi bi-trash"></i> Hapus penilaian</button>
             </div></details>
             <div class="ag-sum3" id="nilai-ringkas">${nilaiRingkasHtml(stds.map(s => (d.grades[s.StudentID] || [])[cur.i]), stds.length, kkm)}</div>
@@ -3105,7 +3152,7 @@ window.AGENDA_GURU_LOADED = true;
             <span class="ag-legend-note">Ketuk judul penilaian untuk mengisi atau mengubah nilainya.</span></div>
             <div class="ag-tablewrap"><table class="ag-table"><thead><tr><th scope="col" class="ag-stick-l">Nama siswa</th>`;
         daftar.forEach(a => {
-            html += `<th scope="col"><button type="button" class="ag-colhead" onclick="nilaiPilihKe('${a.m}', ${a.i}); nilaiSetMode('input')" title="Buka penilaian ini">
+            html += `<th scope="col"><button type="button" class="ag-colhead" onclick="nilaiPilihKe('${a.m}', ${a.i}); nilaiSetMode('input')" title="${escapeHtml(a.judul)} (ketuk untuk membuka)">
                 <small>${escapeHtml(agTglPendek(a.tgl))}</small><b>${escapeHtml(a.judul)}</b></button></th>`;
         });
         html += '<th scope="col" class="ag-stick-r">Rata-rata</th></tr></thead><tbody>';
@@ -3150,7 +3197,8 @@ window.AGENDA_GURU_LOADED = true;
             html += `<div class="ag-gridbar"><div class="ag-newform">
                 <div class="ag-newform-title">${daftar.length ? 'Tambah kolom penilaian' : 'Belum ada penilaian harian di semester ini. Tambahkan kolom pertama:'}</div>
                 <label>Tanggal penilaian<input type="date" id="nilai-grid-tgl" value="${nilaiGridTgl || agTglHariIni()}"></label>
-                <label class="ag-grow">Materi / tujuan pembelajaran<input type="text" id="nilai-grid-materi" placeholder="Contoh: PH 1 – Pecahan" onkeydown="if(event.key==='Enter'){event.preventDefault();nilaiGridTambah();}"></label>
+                ${nilaiTpFieldHtml(ctx, 'nilai-grid-materi', '')}
+                <label class="ag-grow">Materi / tujuan pembelajaran<input type="text" id="nilai-grid-materi" oninput="nilaiTpCocokkan(this)" placeholder="Contoh: PH 1 – Pecahan" onkeydown="if(event.key==='Enter'){event.preventDefault();nilaiGridTambah();}"></label>
                 <button type="button" class="ag-btn ag-btn-primary" onclick="nilaiGridTambah()"><i class="bi bi-plus-lg"></i> Tambah kolom</button>
                 ${daftar.length ? '<button type="button" class="ag-btn" onclick="nilaiGridToggleTambah()">Tutup</button>' : ''}
             </div></div>`;
@@ -3166,7 +3214,7 @@ window.AGENDA_GURU_LOADED = true;
         const recs = {}; daftar.forEach(a => { if (!recs[a.m]) recs[a.m] = nilaiBaca(nilaiRecHarian(ctx, a.m)); });
         html += `<div class="ag-tablewrap" id="nilai-grid-wrap"><table class="ag-table"><thead><tr><th scope="col" class="ag-stick-l">Nama siswa</th>`;
         daftar.forEach(a => {
-            html += `<th scope="col"><button type="button" class="ag-colhead" onclick="nilaiPilihKe('${a.m}', ${a.i}); nilaiSetMode('input')" title="Buka untuk mengubah tanggal/materi atau menghapus">
+            html += `<th scope="col"><button type="button" class="ag-colhead" onclick="nilaiPilihKe('${a.m}', ${a.i}); nilaiSetMode('input')" title="${escapeHtml(a.judul)} (ketuk untuk mengubah tanggal/materi atau menghapus)">
                 <small>${escapeHtml(agTglPendek(a.tgl))}</small><b>${escapeHtml(a.judul)}</b></button></th>`;
         });
         html += `<th scope="col" class="ag-addcol"><button type="button" class="ag-btn ag-btn-new" onclick="nilaiGridToggleTambah(true)"><i class="bi bi-plus-lg"></i> Kolom</button></th>
@@ -3191,7 +3239,7 @@ window.AGENDA_GURU_LOADED = true;
     function nilaiGridToggleTambah(buka) {
         nilaiGridTambahBuka = buka === undefined ? !nilaiGridTambahBuka : !!buka;
         loadNilaiData();
-        if (nilaiGridTambahBuka) { const el = document.getElementById('nilai-grid-materi'); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); el?.focus(); }
+        if (nilaiGridTambahBuka) { const el = document.getElementById('nilai-grid-materi'); el?.scrollIntoView({ block: 'center', behavior: 'smooth' }); nilaiFokusMateri('nilai-grid-materi'); }
     }
 
     async function nilaiGridTambah() {
@@ -3323,7 +3371,7 @@ window.AGENDA_GURU_LOADED = true;
     function nilaiToggleBulan(m, buka) { nilaiBulanBuka[m] = buka; loadNilaiData(); }
     function nilaiToggleBaru() {
         nilaiFormBaru = !nilaiFormBaru; nilaiDaftarBuka = false; loadNilaiData();
-        if (nilaiFormBaru) document.getElementById('nilai-baru-materi')?.focus();
+        if (nilaiFormBaru) nilaiFokusMateri('nilai-baru-materi');
     }
 
     // Sisipkan satu kolom penilaian (urut tanggal) ke rekaman bulannya; vals = { StudentID: nilai }.
@@ -4971,7 +5019,7 @@ window.AGENDA_GURU_LOADED = true;
                 html: `Berhasil mengekstrak <b>${generatedTPs.length}</b> Tujuan Pembelajaran untuk <b>${escapeHtml(mapel)}</b>:<br>
                        <span class="badge bg-primary mt-2 me-1">Semester Ganjil: ${ganjilCount} TP</span>
                        <span class="badge bg-success mt-2">Semester Genap: ${genapCount} TP</span><br>
-                       <small class="text-muted d-block mt-2">TP ini kini siap digunakan untuk deskripsi capaian rapor.</small>`
+                       <small class="text-muted d-block mt-2">TP ini siap dipilih saat membuat penilaian di Data Nilai dan dipakai untuk deskripsi capaian rapor.</small>`
             });
         };
 
@@ -5053,25 +5101,29 @@ window.AGENDA_GURU_LOADED = true;
         modalInstance.show();
     }
 
+    // TP milik mapel ini? Nama singkat (IPA, IPS, PJOK, PAI) dicocokkan dengan nama lengkapnya.
+    // Dipakai tabel Bank TP dan pilihan TP di Data Nilai agar isinya selalu sama.
+    function tpCocokMapel(t, mapel) {
+        if (!t || !t.subject) return false;
+        const sLower = String(t.subject).toLowerCase().trim(), curLower = String(mapel || '').toLowerCase().trim();
+        if (sLower === curLower) return true;
+        if (sLower === 'ipa' && (curLower.includes('ilmu pengetahuan alam') || curLower.includes('ipa'))) return true;
+        if (sLower === 'ips' && (curLower.includes('ilmu pengetahuan sosial') || curLower.includes('ips'))) return true;
+        if (sLower === 'pjok' && (curLower.includes('penjas') || curLower.includes('pjok') || curLower.includes('olahraga'))) return true;
+        if (sLower === 'pendidikan agama islam' && (curLower.includes('agama') || curLower.includes('pai'))) return true;
+        return false;
+    }
+
     function renderBankTPTable() {
         ensureTPBank();
+        nilaiTpSegarkan();
         const curMapel = document.getElementById('bank-tp-filter-mapel')?.value || '';
         const filterSem = document.getElementById('bank-tp-table-filter-sem')?.value || 'all';
         const tbody = document.getElementById('bank-tp-tbody');
         const countBadge = document.getElementById('bank-tp-count-badge');
         if (!tbody) return;
 
-        const curLower = curMapel.toLowerCase().trim();
-        let filtered = db.tpBank.filter(t => {
-            if (!t.subject) return false;
-            const sLower = t.subject.toLowerCase().trim();
-            if (sLower === curLower) return true;
-            if (sLower === 'ipa' && (curLower.includes('ilmu pengetahuan alam') || curLower.includes('ipa'))) return true;
-            if (sLower === 'ips' && (curLower.includes('ilmu pengetahuan sosial') || curLower.includes('ips'))) return true;
-            if (sLower === 'pjok' && (curLower.includes('penjas') || curLower.includes('pjok') || curLower.includes('olahraga'))) return true;
-            if (sLower === 'pendidikan agama islam' && (curLower.includes('agama') || curLower.includes('pai'))) return true;
-            return false;
-        });
+        let filtered = db.tpBank.filter(t => tpCocokMapel(t, curMapel));
 
         if (countBadge) countBadge.innerText = `${filtered.length} TP`;
 
